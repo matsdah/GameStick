@@ -1,0 +1,28 @@
+{
+  "core_dir": "/mnt/extended/retroarch/cores",
+  "nombres_utf8": true,
+  "consolas": {
+    "nes": {"nombre": "Nintendo (NES)", "core": "fceumm_libretro.so", "extensiones": [".nes", ".fds", ".unf", ".zip"]},
+    "snes": {"nombre": "Super Nintendo", "core": "snes9x2010_libretro.so", "extensiones": [".sfc", ".smc", ".zip"]},
+    "gb": {"nombre": "Game Boy", "core": "gambatte_libretro.so", "extensiones": [".gb", ".zip"]},
+    "gbc": {"nombre": "Game Boy Color", "core": "gambatte_libretro.so", "extensiones": [".gbc", ".zip"]},
+    "gba": {"nombre": "Game Boy Advance", "core": "mgba_libretro.so", "extensiones": [".gba", ".zip"]},
+    "virtualboy": {"nombre": "Virtual Boy", "core": "mednafen_vb_libretro.so", "extensiones": [".vb", ".zip"]},
+    "megadrive": {"nombre": "Mega Drive", "core": "genesis_plus_gx_libretro.so", "extensiones": [".md", ".gen", ".smd", ".bin", ".zip"]},
+    "mastersystem": {"nombre": "Master System", "core": "genesis_plus_gx_libretro.so", "extensiones": [".sms", ".zip"]},
+    "gamegear": {"nombre": "Game Gear", "core": "genesis_plus_gx_libretro.so", "extensiones": [".gg", ".zip"]},
+    "psx": {"nombre": "PlayStation", "core": "mednafen_psx_libretro.so", "extensiones": [".cue", ".pbp", ".chd", ".m3u"]},
+    "arcade": {"nombre": "Arcade", "core": "mame2003_plus_libretro.so", "extensiones": [".zip"]},
+    "pcengine": {"nombre": "PC Engine", "core": "mednafen_pce_fast_libretro.so", "extensiones": [".pce", ".cue", ".zip"]},
+    "ngp": {"nombre": "Neo Geo Pocket", "core": "mednafen_ngp_libretro.so", "extensiones": [".ngp", ".ngc", ".zip"]},
+    "wonderswan": {"nombre": "WonderSwan", "core": "mednafen_wswan_libretro.so", "extensiones": [".ws", ".wsc", ".zip"]},
+    "atari7800": {"nombre": "Atari 7800", "core": "prosystem_libretro.so", "extensiones": [".a78", ".zip"]},
+    "lynx": {"nombre": "Atari Lynx", "core": "handy_libretro.so", "extensiones": [".lnx", ".zip"]},
+    "jaguar": {"nombre": "Atari Jaguar", "core": "virtualjaguar_libretro.so", "extensiones": [".j64", ".jag", ".zip"]},
+    "msx": {"nombre": "MSX", "core": "bluemsx_libretro.so", "extensiones": [".rom", ".mx1", ".mx2", ".dsk", ".zip"]},
+    "zxspectrum": {"nombre": "ZX Spectrum", "core": "fuse_libretro.so", "extensiones": [".tzx", ".tap", ".z80", ".sna", ".zip"]},
+    "intellivision": {"nombre": "Intellivision", "core": "freeintv_libretro.so", "extensiones": [".int", ".zip"]},
+    "odyssey2": {"nombre": "Odyssey 2", "core": "o2em_libretro.so", "extensiones": [".bin", ".zip"]},
+    "doom": {"nombre": "Doom", "core": "prboom_libretro.so", "extensiones": [".wad"]}
+  }
+}
