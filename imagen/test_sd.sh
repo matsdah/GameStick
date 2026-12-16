@@ -60,6 +60,11 @@ echo 'kiosk_mode_enable = "true"' > "$GEN/gamestick.cfg"
 echo '{}' > "$GEN/playlists/Mis juegos.lpl"
 echo PC-viejo > "$BIB/partidas/Contra.srm"
 
+T5=$(nueva_tarjeta t5 $((2 * 1024**3)))
+dd if="$IMG" of="$T5" bs=4M conv=notrunc status=none
+bash "$AQUI/sincronizar.sh" "$T5" "$BIB" "$GEN" >/dev/null 2>&1; RC=$?
+verificar "instalación cortada (sin terminar) no se acepta para actualizar" '[ $RC -eq 2 ]'
+
 verificar "sincronizar termina bien" 'bash "$AQUI/sincronizar.sh" "$T1" "$BIB" "$GEN" | grep -q SINCRONIZADO'
 mirar "$T1"
 G="$W/m/gamestick"
@@ -79,6 +84,7 @@ soltar
 rm "$BIB/juegos/snes/Contra.sfc" "$BIB/config/mis-ajustes.cfg"
 verificar "segunda sincronización termina bien" 'bash "$AQUI/sincronizar.sh" "$T1" "$BIB" "$GEN" >/dev/null'
 verificar "partida del stick llega a la PC" '[ "$(cat "$BIB/partidas/Contra.srm")" = SD ]'
+verificar "la versión anterior de la partida queda guardada" 'grep -qx PC-viejo "$BIB"/partidas-anteriores/*/partidas/Contra.srm'
 verificar "ajuste por juego llega a la PC" '[ -f "$BIB/config/juegos/Snes9x/Contra.cfg" ]'
 mirar "$T1"
 verificar "partida del stick no se pisa" '[ "$(cat "$G/partidas/Contra.srm")" = SD ]'
@@ -91,6 +97,13 @@ verificar "tercera sincronización (sin cambios) termina bien" 'bash "$AQUI/sinc
 mirar "$T1"; find "$G" -type f -printf '%P %s %T@ %i\n' | sort > "$W/despues.txt"; soltar
 verificar "sincronizar sin cambios no toca nada" 'cmp -s "$W/antes.txt" "$W/despues.txt"'
 
+# --- respaldar antes de reinstalar ---
+mirar "$T1"; echo NUEVA > "$G/partidas/Mario.srm"; soltar
+verificar "respaldar trae partidas nuevas a la PC" 'bash "$AQUI/respaldar.sh" "$T1" "$BIB" >/dev/null && [ "$(cat "$BIB/partidas/Mario.srm")" = NUEVA ]'
+T6=$(nueva_tarjeta t6 $((2 * 1024**3)))
+verificar "respaldar en tarjeta sin sistema no falla" 'bash "$AQUI/respaldar.sh" "$T6" "$BIB" >/dev/null'
+verificar "respaldar en tarjeta sin sistema no la toca" 'cmp -s -n $((2 * 1024**3)) "$T6" /dev/zero'
+
 # --- restaurar ---
 verificar "restaurar sobre tarjeta recién instalada" 'bash "$AQUI/sincronizar.sh" "$T2" "$BIB" "$GEN" --restaurar >/dev/null'
 mirar "$T2"
@@ -101,7 +114,8 @@ soltar
 
 # --- disco equivocado ---
 T4=$(nueva_tarjeta t4 $((2 * 1024**3)))
-verificar "sincronizar rechaza disco sin GAMESTICK" '! bash "$AQUI/sincronizar.sh" "$T4" "$BIB" "$GEN" >/dev/null 2>&1'
+bash "$AQUI/sincronizar.sh" "$T4" "$BIB" "$GEN" >/dev/null 2>&1; RC=$?
+verificar "sincronizar rechaza disco sin GAMESTICK con código 2" '[ $RC -eq 2 ]'
 verificar "disco sin GAMESTICK queda intacto" 'cmp -s -n $((2 * 1024**3)) "$T4" /dev/zero'
 
 limpiar; trap - EXIT

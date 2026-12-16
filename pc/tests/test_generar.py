@@ -123,6 +123,28 @@ class TestGenerar(unittest.TestCase):
         self.assertEqual(codigo, 0)
         self.assertEqual(salida.getvalue().strip(), "1")
 
+    def test_cfg_oculta_cargar_contenido_y_nucleos(self):
+        self.generar()
+        cfg = (self.gen / "gamestick.cfg").read_text(encoding="utf-8")
+        for clave in ["menu_show_load_content", "menu_show_load_core", "menu_show_load_disc",
+                      "menu_show_dump_disc", "menu_show_online_updater", "menu_show_core_updater"]:
+            self.assertIn(f'{clave} = "false"', cfg)
+
+    def test_cli_sin_juegos_devuelve_4(self):
+        self.assertEqual(self.correr_cli("1234"), 4)
+        self.assertEqual(self.etiquetas(), [])
+
+    def test_ajustes_por_defecto_fuera_de_onedrive(self):
+        self.assertEqual(gamestick.AJUSTES_POR_DEFECTO, Path(r"C:\GameStick\ajustes.json"))
+
+    def test_elegir_disco_descarta_ssd_externo_y_disco_de_sistema(self):
+        sd = {"Number": 1, "BusType": "USB", "Size": 52428800000, "IsBoot": False, "IsSystem": False}
+        ssd = {"Number": 2, "BusType": "USB", "Size": 240 * 10**9, "IsBoot": False, "IsSystem": False}
+        sistema = {"Number": 3, "BusType": "USB", "Size": 64 * 10**9, "IsBoot": True, "IsSystem": True}
+        self.assertIsNone(gamestick.elegir_disco([ssd]))
+        self.assertEqual(gamestick.elegir_disco([sd, ssd]), 1)
+        self.assertIsNone(gamestick.elegir_disco([sistema]))
+
     def test_elegir_disco(self):
         nvme = {"Number": 0, "BusType": "NVMe", "Size": 1000204886016}
         sd = {"Number": 1, "BusType": "USB", "Size": 52428800000}

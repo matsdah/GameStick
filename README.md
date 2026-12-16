@@ -9,7 +9,8 @@ La SD no se puede leer desde Windows (el chip del stick necesita su cargador jus
 - `C:\GameStick\biblioteca`: tu colección (copia maestra). Ver `LEEME.txt` adentro.
 - `C:\GameStick\imagen\gamestick.img`: el sistema para grabar en la SD.
 - `C:\GameStick\respaldo`: GStickOS original y las BIOS que había en la SD.
-- `pc\ajustes.local.json`: tu contraseña del menú y dónde está la biblioteca (no se sube a git).
+- `C:\GameStick\ajustes.json`: tu contraseña del menú y dónde está la biblioteca (fuera de OneDrive y de git).
+- `C:\GameStick\biblioteca\partidas-anteriores`: versiones anteriores de tus partidas, por si una se arruina.
 
 ## Agregar o quitar juegos
 
@@ -26,7 +27,7 @@ Doble clic en `Reinstalar GameStick.bat`: graba el sistema (borra la SD, pide es
 
 ## Desarrollo
 
-- Tests de la PC: `py -m unittest discover -s pc/tests`
+- Tests de la PC: `py -m unittest discover -s pc/tests` y `powershell -File pc\tests\test_gamestick_ps1.ps1`
 - Tests de imagen y SD (Ubuntu, como root): `imagen/test_armar.sh`, `imagen/test_sd.sh`
 - Diseño: [docs/superpowers/specs/2026-12-16-gamestick-os-design.md](docs/superpowers/specs/2026-12-16-gamestick-os-design.md)
 - Plan: [docs/superpowers/plans/2026-12-16-gamestick-os.md](docs/superpowers/plans/2026-12-16-gamestick-os.md)

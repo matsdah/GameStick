@@ -17,7 +17,8 @@ trap 'desmontar_datos "$PUNTO"; rmdir "$PUNTO" 2>/dev/null || true' EXIT
 [ -d "$BIB" ] || { echo "Error: no existe la biblioteca $BIB." >&2; exit 1; }
 [ -f "$GEN/gamestick.cfg" ] || { echo "Error: falta lo generado en $GEN (corré 'generar' primero)." >&2; exit 1; }
 
-montar_datos "$DISP" "$PUNTO" || exit 2
+rc=0; montar_datos "$DISP" "$PUNTO" || rc=$?
+[ $rc -eq 0 ] || exit $rc
 G="$PUNTO/gamestick"
 mkdir -p "$G/juegos" "$G/bios" "$G/partidas" "$G/config/juegos" "$G/sistema"
 mkdir -p "$BIB/juegos" "$BIB/bios" "$BIB/partidas" "$BIB/config/juegos"
@@ -26,8 +27,7 @@ mkdir -p "$BIB/juegos" "$BIB/bios" "$BIB/partidas" "$BIB/config/juegos"
 RS=(rsync -rt --modify-window=1)
 
 echo "Respaldando partidas y ajustes por juego en la PC..."
-"${RS[@]}" "$G/partidas/" "$BIB/partidas/"
-"${RS[@]}" "$G/config/juegos/" "$BIB/config/juegos/"
+respaldar_desde "$G" "$BIB"
 
 if [ "$RESTAURAR" = "--restaurar" ]; then
     echo "Restaurando partidas y ajustes por juego en la SD..."

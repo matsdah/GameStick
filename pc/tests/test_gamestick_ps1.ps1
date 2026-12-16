@@ -1,0 +1,31 @@
+﻿# Pruebas de pc\gamestick.ps1 (PowerShell 5.1). No tocan ningún disco.
+# Uso: powershell -NoProfile -ExecutionPolicy Bypass -File pc\tests\test_gamestick_ps1.ps1
+$ErrorActionPreference = 'Stop'
+$fallas = 0
+function Test-Caso($nombre, [scriptblock]$prueba) {
+    try {
+        if (& $prueba) { Write-Host "OK    $nombre" } else { Write-Host "FALLA $nombre"; $script:fallas++ }
+    } catch { Write-Host "FALLA $nombre ($($_.Exception.Message))"; $script:fallas++ }
+}
+
+# Simula la consola de esta PC (página de códigos 850), donde PowerShell 5.1 decodifica mal la salida UTF-8
+[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(850)
+. "$PSScriptRoot\..\gamestick.ps1"
+
+Test-Caso 'ruta con espacios y Ñ llega bien a Ubuntu' {
+    (ConvertTo-RutaWsl 'C:\Juegos Retro\Biblioteca Ñ') -ceq '/mnt/c/Juegos Retro/Biblioteca Ñ'
+}
+Test-Caso 'mensajes de Python con acentos se leen bien' {
+    $salida = '[]' | & py "$PSScriptRoot\..\gamestick.py" disco
+    "$salida" -like '*encontré*'
+}
+Test-Caso 'código 2 de Ubuntu se explica con Reinstalar' {
+    (Get-MensajeUbuntu 2) -like '*Reinstalar GameStick.bat*'
+}
+Test-Caso 'código 3 de Ubuntu se explica' {
+    (Get-MensajeUbuntu 3) -like '*errores*'
+}
+Test-Caso 'ajustes fuera de OneDrive' { $Ajustes -eq 'C:\GameStick\ajustes.json' }
+
+Write-Host "FALLAS: $fallas"
+exit $fallas

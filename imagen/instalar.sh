@@ -10,7 +10,7 @@ source "$AQUI/comun.sh"
 DISP="$1"
 IMG="$2"
 MIN=${GS_MIN_BYTES:-8589934592}     # 8 GiB
-MAX=274877906944                     # 256 GiB
+MAX=137438953472                     # 128 GiB
 LOOP=""
 trap '[ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null || true' EXIT
 
@@ -32,6 +32,8 @@ LOOP=$(losetup -f --show -o "$OFFSET_DATOS" "$DISP")
 rc=0; e2fsck -fy "$LOOP" >/dev/null 2>&1 || rc=$?
 [ $rc -le 1 ] || { echo "Error: e2fsck falló ($rc)." >&2; exit 1; }
 resize2fs "$LOOP" >/dev/null 2>&1
+# La etiqueta va al final: si la instalación se corta antes, actualizar no acepta la SD.
+e2label "$LOOP" "$ETIQUETA_DATOS"
 losetup -d "$LOOP"; LOOP=""
 
 [ "$(etiqueta_datos "$DISP")" = "$ETIQUETA_DATOS" ] || { echo "Error: la SD no quedó con la etiqueta $ETIQUETA_DATOS." >&2; exit 1; }

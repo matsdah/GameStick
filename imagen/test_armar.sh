@@ -21,7 +21,7 @@ rm -rf "$W"; mkdir -p "$W/rootfs"
 if bash "$AQUI/armar.sh" "$BASE" "$SALIDA"; then ok "armar.sh termina bien"; else falla "armar.sh termina bien"; fi
 
 INFO="$(blkid -p -O $OFFSET_DATOS "$SALIDA" 2>&1)"
-[[ "$INFO" == *'LABEL="GAMESTICK"'* ]] && ok "etiqueta GAMESTICK" || falla "etiqueta GAMESTICK: $INFO"
+[[ "$INFO" != *GAMESTICK* ]] && ok "imagen sin etiqueta GAMESTICK (la pone instalar.sh al final)" || falla "imagen sin etiqueta GAMESTICK: $INFO"
 [[ "$INFO" == *'TYPE="ext3"'* ]] && ok "datos siguen en ext3" || falla "datos siguen en ext3: $INFO"
 
 cmp -n $OFFSET_ROOTFS "$BASE" "$SALIDA" >/dev/null && ok "cargador y kernel intactos" || falla "cargador y kernel intactos"

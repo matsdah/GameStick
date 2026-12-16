@@ -20,7 +20,8 @@ CONTRASENA_EJEMPLO = "cambiame"
 MONTAJE = "/mnt/extended/gamestick"
 CARPETAS_BIBLIOTECA = ["juegos", "portadas", "bios", "config", "config/juegos", "partidas"]
 DISCO_MIN = 8 * 2**30
-DISCO_MAX = 256 * 2**30
+DISCO_MAX = 128 * 2**30  # la SD es de 64 GB; deja afuera SSD/HDD externos de 240 GB o más
+AJUSTES_POR_DEFECTO = Path(r"C:\GameStick\ajustes.json")  # fuera de OneDrive
 
 NOMBRE_LISTA = "Mis juegos"
 ARCHIVO_LISTA = NOMBRE_LISTA + ".lpl"
@@ -197,7 +198,9 @@ def generar(biblioteca: Path, consolas_json: Path, contrasena: str, base_cfg: Pa
 
 def elegir_disco(discos: list[dict]) -> int | None:
     candidatos = [d for d in discos
-                  if str(d.get("BusType")) == "USB" and DISCO_MIN <= int(d.get("Size") or 0) <= DISCO_MAX]
+                  if str(d.get("BusType")) == "USB"
+                  and DISCO_MIN <= int(d.get("Size") or 0) <= DISCO_MAX
+                  and not d.get("IsBoot") and not d.get("IsSystem")]
     return int(candidatos[0]["Number"]) if len(candidatos) == 1 else None
 
 
@@ -227,7 +230,7 @@ def _cmd_generar(args: argparse.Namespace) -> int:
     print(f"{cantidad} juegos en \"{NOMBRE_LISTA}\".")
     for aviso in avisos:
         print(f"  Aviso: {aviso}")
-    return 0
+    return 0 if cantidad else 4  # 4: biblioteca vacía (actualizar borraría todos los juegos de la SD)
 
 
 def _cmd_disco() -> int:
@@ -237,7 +240,7 @@ def _cmd_disco() -> int:
         datos = [datos]
     numero = elegir_disco(datos)
     if numero is None:
-        print("No encontré la SD: tiene que haber exactamente un disco USB de entre 8 y 256 GB conectado.")
+        print("No encontré la SD: tiene que haber exactamente un disco USB de entre 8 y 128 GB conectado.")
         return 3
     print(numero)
     return 0
@@ -247,7 +250,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="GameStick")
     sub = parser.add_subparsers(dest="comando", required=True)
     gen = sub.add_parser("generar")
-    gen.add_argument("--ajustes", type=Path, default=AQUI / "ajustes.local.json")
+    gen.add_argument("--ajustes", type=Path, default=AJUSTES_POR_DEFECTO)
     gen.add_argument("--consolas", type=Path, default=AQUI / "consolas.json")
     sub.add_parser("disco")
     args = parser.parse_args(argv)

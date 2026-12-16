@@ -1,6 +1,6 @@
 #!/bin/bash
-# Arma la imagen de GameStick a partir de GStickOS: etiqueta la partición de datos
-# como GAMESTICK y hace que RetroArch cargue la configuración de gamestick/.
+# Arma la imagen de GameStick a partir de GStickOS: hace que RetroArch cargue la
+# configuración de gamestick/ (la etiqueta GAMESTICK la pone instalar.sh al terminar).
 # Uso: armar.sh <GStickOS base.img> <salida.img>
 set -euo pipefail
 
@@ -59,7 +59,7 @@ losetup -d "$LOOP_R"; LOOP_R=""
 
 LOOP_D=$(losetup -f --show -o $OFFSET_DATOS "$SALIDA.tmp")
 reparar "$LOOP_D"
-e2label "$LOOP_D" GAMESTICK
+e2label "$LOOP_D" ""  # sin etiqueta: instalar.sh pone GAMESTICK recién al terminar
 losetup -d "$LOOP_D"; LOOP_D=""
 
 mv "$SALIDA.tmp" "$SALIDA"
