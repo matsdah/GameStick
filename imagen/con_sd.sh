@@ -70,6 +70,15 @@ case "$ACCION" in
     revisar)
         echo "TAMANO=$(blockdev --getsize64 "$NBD")"
         echo "ETIQUETA=$(etiqueta_datos "$NBD")"
+        # Cargador, kernel y sistema (todo lo anterior a los datos) tienen que ser idénticos a la imagen.
+        IMAGEN="${GS_IMAGEN:-/root/gs/gamestick.img}"
+        if [ -f "$IMAGEN" ]; then
+            if DIF=$(cmp -n "$OFFSET_DATOS" "$IMAGEN" "$NBD" 2>&1); then
+                echo "SISTEMA=IGUAL"
+            else
+                echo "SISTEMA=DISTINTO ($DIF)"
+            fi
+        fi
         ;;
     probar)
         # Antes de medir, una escritura de prueba: si Windows no deja escribir, f3probe diría

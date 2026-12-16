@@ -56,8 +56,9 @@ verificar "el juego nuevo llegó a la tarjeta" '[ "$(mirar "$W/t1.card" juegos/s
 # --- revisar (solo lee) ---
 prestar "$W/t1.card"
 ANTES=$(sha256sum < "$W/t1.card")
-verificar "revisar por NBD termina bien" 'con_sd revisar'
+verificar "revisar por NBD termina bien" 'GS_IMAGEN="$IMG" con_sd revisar'
 verificar "revisar informa tamaño y etiqueta" 'grep -q "TAMANO=$((3 * 1024**3))" "$W/salida.txt" && grep -q "ETIQUETA=GAMESTICK" "$W/salida.txt"'
+verificar "revisar confirma que el sistema grabado es igual a la imagen" 'grep -q "SISTEMA=IGUAL" "$W/salida.txt"'
 verificar "revisar no cambia la tarjeta" '[ "$(sha256sum < "$W/t1.card")" = "$ANTES" ]'
 verificar "no muestra mensajes internos de socat" '! grep -q socat "$W/salida.txt"'
 
@@ -75,6 +76,9 @@ truncate -s $((2 * 1024**3)) "$W/t2.card"
 prestar "$W/t2.card"
 con_sd actualizar "$W/bib" "$W/gen"; RC=$?
 verificar "tarjeta sin sistema: actualizar devuelve 2" '[ $RC -eq 2 ]'
+prestar "$W/t2.card"
+GS_IMAGEN="$IMG" con_sd revisar
+verificar "revisar detecta una tarjeta sin el sistema" 'grep -q "SISTEMA=DISTINTO" "$W/salida.txt"'
 verificar "nbd0 quedó libre después de un error" '! nbd-client -c /dev/nbd0 >/dev/null 2>&1'
 
 GS_ESPERA_NBD=3 timeout 30 bash "$AQUI/con_sd.sh" $PUERTO revisar >/dev/null 2>&1; RC=$?
