@@ -1,39 +1,40 @@
 # GameStick
 
-Sistema para el Game Stick Lite 4K: arranca desde la microSD directo en RetroArch, con una sola lista "Mis juegos" (solo los juegos elegidos, con portadas propias) y el menú bloqueado con contraseña. Base: [GStickOS](https://github.com/lucamot/GStickOS) 1.0.1.
+Herramienta para el Game Stick Lite 4K (placa M8-4LAYOUT-V1.1, chip HCSEMI A3101). El stick usa su sistema de fábrica (menú **CubeGM**). La herramienta deja en el menú **solo los juegos de tu biblioteca**, con tus portadas, y guarda tus partidas en la PC. Ese menú no tiene contraseña.
 
-La SD no se puede leer desde Windows (el chip del stick necesita su cargador justo donde Windows busca las particiones), así que la colección vive en la PC y un script la copia a la SD usando el Ubuntu (WSL) de la PC.
+La SD no se puede abrir desde Windows: el sistema de fábrica deja mezclado a propósito el comienzo de la tarjeta, y Windows no ve sus carpetas. Por eso la colección vive en la PC y un script la copia a la SD usando el Ubuntu (WSL) de la PC. **Nunca formatees la SD desde Windows.**
 
 ## Carpetas
 
 - `C:\GameStick\biblioteca`: tu colección (copia maestra). Ver `LEEME.txt` adentro.
-- `C:\GameStick\imagen\gamestick.img`: el sistema para grabar en la SD.
-- `C:\GameStick\respaldo`: GStickOS original y las BIOS que había en la SD.
-- `C:\GameStick\ajustes.json`: tu contraseña del menú y dónde está la biblioteca (fuera de OneDrive y de git).
+- `C:\GameStick\respaldo\segam-16gb`: el sistema de fábrica del stick (`SEGAM_066_EM-V1.00-2024-04-18.img.gz`, de archive.org).
+- `C:\GameStick\ajustes.json`: dónde está la biblioteca (fuera de OneDrive y de git).
+- `C:\GameStick\biblioteca\partidas`: copia de tus partidas, que se trae del stick en cada actualización.
 - `C:\GameStick\biblioteca\partidas-anteriores`: versiones anteriores de tus partidas, por si una se arruina.
 
 ## Agregar o quitar juegos
 
-1. ROM en `C:\GameStick\biblioteca\juegos\<consola>\`, portada PNG con el mismo nombre en `portadas\<consola>\`.
-2. Poné la SD en la PC. **Windows va a ofrecer formatearla: tocá Cancelar.**
-3. Doble clic en `Actualizar GameStick.bat` y aceptá el permiso de administrador.
+1. Poné la ROM en `C:\GameStick\biblioteca\juegos\<consola>\` y la portada PNG, con el mismo nombre, en `portadas\<consola>\`.
+2. Poné la SD en la PC. **Si Windows ofrece formatearla, tocá Cancelar.**
+3. Hacé doble clic en `Actualizar GameStick.bat` y aceptá el permiso de administrador.
 4. Cuando diga "Ya podés sacar la SD", ponela en el stick.
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
 ## Si Windows no deja escribir en la SD
 
-Seguridad de Windows tiene activado el "Acceso controlado a carpetas", que bloquea escrituras directas a discos. Para que Actualizar y Reinstalar funcionen, `python.exe` tiene que estar en sus aplicaciones permitidas (Protección contra virus y amenazas → Administrar la protección contra ransomware → Permitir una aplicación). Si Python se actualiza y cambia de carpeta, hay que volver a permitirlo.
+Seguridad de Windows tiene activado el "Acceso controlado a carpetas", que bloquea escrituras directas a discos. Para que Actualizar y Reinstalar funcionen, `python.exe` tiene que estar entre las aplicaciones permitidas: Protección contra virus y amenazas → Administrar la protección contra ransomware → Permitir una aplicación. Si Python se actualiza y cambia de carpeta, hay que volver a permitirlo.
 
 ## Si la SD se formateó o es nueva
 
-Doble clic en `Reinstalar GameStick.bat`: graba el sistema (borra la SD, pide escribir `SI`) y copia tu biblioteca y tus partidas respaldadas.
+Hacé doble clic en `Reinstalar GameStick.bat`. Pide escribir `SI`, borra la SD y tarda alrededor de una hora. Graba el sistema de fábrica, copia tu biblioteca y devuelve tus partidas.
 
 ## Desarrollo
 
-- Tests de la PC: `py -m unittest discover -s pc/tests` y `powershell -File pc\tests\test_gamestick_ps1.ps1`
-- Tests de imagen y SD (Ubuntu, como root): `imagen/test_armar.sh`, `imagen/test_sd.sh`, `imagen/test_con_sd.sh`
+- Tests de la PC: `py -m unittest discover -s pc/tests` y `powershell -File pc\tests\test_gamestick_ps1.ps1`.
+- Test de la SD por NBD (Ubuntu, como root): `imagen/test_con_sd.sh`.
 - La SD llega a Ubuntu prestada por Windows (NBD), porque WSL no puede usar el lector de tarjetas: ver [docs/gstickos-internals.md](docs/gstickos-internals.md).
-- Diseño: [docs/superpowers/specs/2026-12-16-gamestick-os-design.md](docs/superpowers/specs/2026-12-16-gamestick-os-design.md)
-- Plan: [docs/superpowers/plans/2026-12-16-gamestick-os.md](docs/superpowers/plans/2026-12-16-gamestick-os.md)
-- Cómo es GStickOS por dentro: [docs/gstickos-internals.md](docs/gstickos-internals.md)
+- Cómo es la placa y la tarjeta de fábrica: [docs/variante-hcsemi.md](docs/variante-hcsemi.md).
+- Diseño: [docs/superpowers/specs/2026-12-16-gamestick-cubegm-design.md](docs/superpowers/specs/2026-12-16-gamestick-cubegm-design.md).
+- Plan: [docs/superpowers/plans/2026-12-16-gamestick-cubegm.md](docs/superpowers/plans/2026-12-16-gamestick-cubegm.md).
+- Antecedente: el primer intento usó GStickOS, que no arranca en esta placa ([diseño](docs/superpowers/specs/2026-12-16-gamestick-os-design.md), [internos](docs/gstickos-internals.md)).

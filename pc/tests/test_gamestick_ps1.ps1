@@ -30,10 +30,16 @@ Test-Caso 'código 3 de Ubuntu se explica' {
 }
 Test-Caso 'ajustes fuera de OneDrive' { $Ajustes -eq 'C:\GameStick\ajustes.json' }
 Test-Caso 'Actualizar manda actualizar con biblioteca y generado' {
-    (Get-AccionUbuntu 'Actualizar' '/b' '/g') -join '|' -ceq 'actualizar|/b|/g'
+    (Get-AccionUbuntu 'Actualizar' '/b' '/g' '/f.img.gz') -join '|' -ceq 'actualizar|/b|/g'
 }
-Test-Caso 'Reinstalar manda reinstalar con la imagen' {
-    (Get-AccionUbuntu 'Reinstalar' '/b' '/g') -join '|' -ceq 'reinstalar|/b|/g|/root/gs/gamestick.img'
+Test-Caso 'Reinstalar manda reinstalar con la imagen de fábrica' {
+    (Get-AccionUbuntu 'Reinstalar' '/b' '/g' '/f.img.gz') -join '|' -ceq 'reinstalar|/b|/g|/f.img.gz'
+}
+Test-Caso 'lo generado es la carpeta de CubeGM' {
+    (Get-RutaGenerado 'C:\GameStick\biblioteca') -eq 'C:\GameStick\.generado\cubegm'
+}
+Test-Caso 'ya no usa la imagen de GStickOS' {
+    -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern 'gamestick.img' -SimpleMatch -Quiet)
 }
 Test-Caso 'Revisar solo lee' { (Get-AccionUbuntu 'Revisar' '/b' '/g') -join '|' -ceq 'revisar' }
 Test-Caso 'Fabrica manda grabar con la imagen de fábrica' {

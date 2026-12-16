@@ -1,8 +1,8 @@
 ﻿<#
-GameStick: actualiza o reinstala la SD del stick desde la biblioteca de la PC.
-  -Modo Actualizar   copia juegos/portadas/ajustes a la SD y respalda partidas en la PC
-  -Modo Reinstalar   respalda partidas, graba el sistema en la SD (borra todo) y restaura todo
-  -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño y si tiene el sistema
+GameStick: actualiza o reinstala la SD del stick (sistema de fábrica CubeGM) desde la biblioteca de la PC.
+  -Modo Actualizar   deja en el menú solo los juegos de la biblioteca (con portadas) y respalda partidas en la PC
+  -Modo Reinstalar   respalda partidas, graba el sistema de fábrica (borra todo), pone la biblioteca y devuelve las partidas
+  -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño, si tiene el sistema y cuántos juegos
   -Modo Probar       BORRA la SD y mide su capacidad real (detecta tarjetas falsificadas)
   -Modo Fabrica      BORRA la SD y graba el sistema de fábrica del stick (CubeGM, placa HCSEMI)
   -Simular           solo genera y muestra qué disco usaría; no toca la SD
@@ -22,8 +22,6 @@ param(
 $Raiz = Split-Path $PSScriptRoot -Parent
 $Distro = 'Ubuntu'
 $Ajustes = 'C:\GameStick\ajustes.json'
-$ImagenWin = 'C:\GameStick\imagen\gamestick.img'
-$ImagenWsl = '/root/gs/gamestick.img'
 $Puerto = 10811
 $FabricaWin = 'C:\GameStick\respaldo\segam-16gb\SEGAM_066_EM-V1.00-2024-04-18.img.gz'
 
@@ -31,10 +29,10 @@ function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 
 function Get-MensajeUbuntu([int]$codigo) {
     switch ($codigo) {
-        2 { 'Esta SD no tiene el sistema del GameStick (o su instalación quedó a medias). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
+        2 { 'Esta SD no tiene el sistema de fábrica del stick (CubeGM). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
         6 { 'Windows no dejó escribir en la SD (el motivo está arriba, en "No pude escribir..."). La tarjeta no se tocó. Si dice "Acceso denegado", revisá que python.exe esté permitido en el Acceso controlado a carpetas de Seguridad de Windows.' }
         5 { 'La SD es falsificada o está dañada: tiene menos capacidad real de la que dice. No la uses para el GameStick.' }
-        3 { 'La SD tiene errores que no se pudieron reparar solos. Usá "Reinstalar GameStick.bat" (tus partidas se respaldan antes).' }
+        3 { 'No se pudo abrir la SD: tiene errores. Usá "Reinstalar GameStick.bat" (tus partidas en la PC se devuelven a la SD).' }
         default { "Falló un paso en Ubuntu (código $codigo). Revisá los mensajes de arriba." }
     }
 }
@@ -42,12 +40,17 @@ function Get-MensajeUbuntu([int]$codigo) {
 function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl, [string]$fabricaWsl) {
     # Argumentos para imagen/con_sd.sh después del puerto.
     switch ($modo) {
-        'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $ImagenWsl) }
+        'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $fabricaWsl) }
         'Revisar' { return @('revisar') }
         'Probar' { return @('probar') }
         'Fabrica' { return @('grabar', $fabricaWsl) }
         default { return @('actualizar', $bibWsl, $genWsl) }
     }
+}
+
+function Get-RutaGenerado([string]$biblioteca) {
+    # Igual que gamestick.py: ruta_generado()
+    return Join-Path (Split-Path $biblioteca -Parent) '.generado\cubegm'
 }
 
 function Invoke-Wsl {
@@ -83,7 +86,7 @@ function Invoke-GameStick {
     try {
         Set-Location $Raiz
 
-        Write-Paso 'Generando la lista, las portadas y la configuración'
+        Write-Paso 'Preparando la lista de juegos y las portadas'
         & py "$Raiz\pc\gamestick.py" generar --ajustes $Ajustes | Out-Host
         $sinJuegos = ($LASTEXITCODE -eq 4)
         if ($LASTEXITCODE -ne 0 -and -not $sinJuegos) { throw 'Revisá el mensaje de arriba y volvé a intentar.' }
@@ -113,8 +116,10 @@ function Invoke-GameStick {
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
         }
 
+        if ($Modo -in @('Fabrica', 'Reinstalar') -and -not (Test-Path $FabricaWin)) {
+            throw "Falta la imagen de fábrica $FabricaWin."
+        }
         if ($Modo -eq 'Fabrica') {
-            if (-not (Test-Path $FabricaWin)) { throw "Falta la imagen de fábrica $FabricaWin." }
             Write-Host "`nATENCIÓN: se va a BORRAR TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB) para grabar el sistema de fábrica" -ForegroundColor Red
             Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
@@ -129,26 +134,16 @@ function Invoke-GameStick {
         if ($Modo -eq 'Reinstalar') {
             Write-Host "`nATENCIÓN: se va a BORRAR TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB)" -ForegroundColor Red
             Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
-            Write-Host 'Antes de borrar se respaldan en la PC las partidas que tenga la SD. Tu biblioteca no se toca.'
+            Write-Host 'Antes de borrar se respaldan en la PC las partidas que tenga la SD, y al final vuelven a la SD. Tu biblioteca no se toca.'
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
         }
 
         $config = Get-Content $Ajustes -Raw -Encoding UTF8 | ConvertFrom-Json
         $biblioteca = $config.biblioteca
-        $generado = Join-Path (Split-Path $biblioteca -Parent) '.generado\sistema'
+        $generado = Get-RutaGenerado $biblioteca
         $bibWsl = ConvertTo-RutaWsl $biblioteca
         $genWsl = ConvertTo-RutaWsl $generado
         $scripts = ConvertTo-RutaWsl "$Raiz\imagen"
-
-        if ($Modo -eq 'Reinstalar') {
-            & wsl.exe -d $Distro -u root -e test -f $ImagenWsl | Out-Host
-            if ($LASTEXITCODE -ne 0) {
-                if (-not (Test-Path $ImagenWin)) { throw "Falta la imagen $ImagenWin." }
-                Write-Paso 'Preparando la imagen del sistema'
-                Invoke-Wsl mkdir -p /root/gs
-                Invoke-Wsl cp (ConvertTo-RutaWsl $ImagenWin) $ImagenWsl
-            }
-        }
 
         Write-Paso 'Prestándole la SD a Ubuntu'
         # Windows no deja escribir sobre una unidad montada (y una SD extraíble no se puede poner fuera
@@ -162,13 +157,13 @@ function Invoke-GameStick {
         $null = $prestamo.Handle   # sin esto PowerShell 5.1 pierde el código de salida
 
         switch ($Modo) {
-            'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema y copiando la biblioteca (unos minutos)' }
+            'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema de fábrica y copiando la biblioteca (alrededor de una hora)' }
             'Revisar' { Write-Paso 'Leyendo la SD desde Ubuntu' }
             'Probar' { Write-Paso 'Midiendo la capacidad real de la SD' }
             'Fabrica' { Write-Paso 'Grabando el sistema de fábrica (alrededor de una hora: grabar y verificar)' }
-            default { Write-Paso 'Copiando la biblioteca a la SD' }
+            default { Write-Paso 'Copiando tus juegos a la SD' }
         }
-        $fabricaWsl = if ($Modo -eq 'Fabrica') { ConvertTo-RutaWsl $FabricaWin } else { '' }
+        $fabricaWsl = if ($Modo -in @('Fabrica', 'Reinstalar')) { ConvertTo-RutaWsl $FabricaWin } else { '' }
         Invoke-Wsl bash "$scripts/con_sd.sh" $Puerto @(Get-AccionUbuntu $Modo $bibWsl $genWsl $fabricaWsl)
 
         if (-not $prestamo.WaitForExit(30000)) { throw 'Ubuntu terminó, pero la SD no se liberó. Reiniciá la PC antes de sacarla.' }

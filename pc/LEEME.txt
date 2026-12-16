@@ -1,15 +1,17 @@
 BIBLIOTECA DEL GAMESTICK
 ========================
 
-Esta carpeta es la copia maestra de tus juegos. La SD del stick es una copia
-de esta carpeta: lo que cambies acá llega al stick cuando actualizás.
+Esta carpeta es la copia maestra de tus juegos. El menú del stick muestra
+solamente los juegos de esta carpeta: lo que cambies acá llega al stick
+cuando actualizás.
 
 Cómo agregar o quitar juegos:
 
 1. Poné la ROM en  juegos\<consola>\   (por ejemplo juegos\snes\Super Mario World.sfc).
+   Para PlayStation sirven .cue (con sus .bin al lado), .pbp, .img o .iso.
 2. Poné su portada en  portadas\<consola>\  como PNG con el MISMO nombre
    (por ejemplo portadas\snes\Super Mario World.png).
-3. Poné la SD del stick en la PC. Windows va a ofrecer FORMATEARLA: tocá CANCELAR.
+3. Poné la SD del stick en la PC. Si Windows ofrece FORMATEARLA: tocá CANCELAR.
 4. En la carpeta del proyecto GameStick, doble clic en "Actualizar GameStick.bat"
    y aceptá el permiso de administrador.
 5. Cuando diga "Ya podés sacar la SD", sacala y ponela en el stick.
@@ -19,10 +21,8 @@ Para quitar un juego: borrá la ROM (y su portada) y repetí los pasos 3 a 5.
 Carpetas:
   juegos\              tus ROMs, una carpeta por consola
   portadas\            portadas PNG, una carpeta por consola
-  bios\                archivos de BIOS
-  config\mis-ajustes.cfg   (opcional) ajustes propios de RetroArch
-  config\juegos\       respaldo de ajustes por juego (lo trae el stick)
-  partidas\            respaldo de partidas guardadas (lo trae el stick)
+  partidas\            copia de tus partidas guardadas (se trae del stick)
+  partidas-anteriores\ versiones viejas de tus partidas, por si una se arruina
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
-como estaba: sistema, juegos y partidas respaldadas.
+como estaba: sistema de fábrica, tus juegos y tus partidas.
