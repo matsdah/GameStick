@@ -1,4 +1,3 @@
 @echo off
-chcp 65001 >nul
-py "%~dp0pc\gamestick.py" %*
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pc\gamestick.ps1" -Modo Actualizar %*
 pause

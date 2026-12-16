@@ -100,9 +100,28 @@ class TestGenerar(unittest.TestCase):
         self.assertEqual(self.correr_cli("1234"), 0)
         self.assertEqual(self.etiquetas(), ["Tetris"])
 
+    def test_ajustes_guardados_con_bom_del_bloc_de_notas(self):
+        crear(self.bib, "juegos/gb/Tetris.gb")
+        texto = json.dumps({"contrasena_menu": "1234", "biblioteca": str(self.bib)})
+        self.ajustes.write_bytes(b"\xef\xbb\xbf" + texto.encode("utf-8"))
+        codigo = gamestick.main(["generar", "--ajustes", str(self.ajustes), "--consolas", str(self.consolas_json)])
+        self.assertEqual(codigo, 0)
+        self.assertEqual(self.etiquetas(), ["Tetris"])
+
     def test_contrasena_sin_cambiar_sale_1_y_no_genera(self):
         self.assertEqual(self.correr_cli("cambiame"), 1)
         self.assertFalse(self.gen.exists())
+
+    def test_cli_disco_acepta_bom_de_powershell(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        entrada = io.StringIO('﻿[{"Number": 1, "BusType": "USB", "Size": 52428800000}]')
+        salida = io.StringIO()
+        with mock.patch("sys.stdin", entrada), redirect_stdout(salida):
+            codigo = gamestick.main(["disco"])
+        self.assertEqual(codigo, 0)
+        self.assertEqual(salida.getvalue().strip(), "1")
 
     def test_elegir_disco(self):
         nvme = {"Number": 0, "BusType": "NVMe", "Size": 1000204886016}

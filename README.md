@@ -1,6 +1,33 @@
 # GameStick
 
-Sistema para el Game Stick Lite 4K: arranca desde la microSD directo en RetroArch, con una sola lista "Mis juegos" (solo los juegos elegidos, con portadas propias) y el menú bloqueado con contraseña. Se administra sacando la SD y corriendo un script en la PC.
+Sistema para el Game Stick Lite 4K: arranca desde la microSD directo en RetroArch, con una sola lista "Mis juegos" (solo los juegos elegidos, con portadas propias) y el menú bloqueado con contraseña. Base: [GStickOS](https://github.com/lucamot/GStickOS) 1.0.1.
 
+La SD no se puede leer desde Windows (el chip del stick necesita su cargador justo donde Windows busca las particiones), así que la colección vive en la PC y un script la copia a la SD usando el Ubuntu (WSL) de la PC.
+
+## Carpetas
+
+- `C:\GameStick\biblioteca`: tu colección (copia maestra). Ver `LEEME.txt` adentro.
+- `C:\GameStick\imagen\gamestick.img`: el sistema para grabar en la SD.
+- `C:\GameStick\respaldo`: GStickOS original y las BIOS que había en la SD.
+- `pc\ajustes.local.json`: tu contraseña del menú y dónde está la biblioteca (no se sube a git).
+
+## Agregar o quitar juegos
+
+1. ROM en `C:\GameStick\biblioteca\juegos\<consola>\`, portada PNG con el mismo nombre en `portadas\<consola>\`.
+2. Poné la SD en la PC. **Windows va a ofrecer formatearla: tocá Cancelar.**
+3. Doble clic en `Actualizar GameStick.bat` y aceptá el permiso de administrador.
+4. Cuando diga "Ya podés sacar la SD", ponela en el stick.
+
+Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
+
+## Si la SD se formateó o es nueva
+
+Doble clic en `Reinstalar GameStick.bat`: graba el sistema (borra la SD, pide escribir `SI`) y copia tu biblioteca y tus partidas respaldadas.
+
+## Desarrollo
+
+- Tests de la PC: `py -m unittest discover -s pc/tests`
+- Tests de imagen y SD (Ubuntu, como root): `imagen/test_armar.sh`, `imagen/test_sd.sh`
 - Diseño: [docs/superpowers/specs/2026-12-16-gamestick-os-design.md](docs/superpowers/specs/2026-12-16-gamestick-os-design.md)
 - Plan: [docs/superpowers/plans/2026-12-16-gamestick-os.md](docs/superpowers/plans/2026-12-16-gamestick-os.md)
+- Cómo es GStickOS por dentro: [docs/gstickos-internals.md](docs/gstickos-internals.md)

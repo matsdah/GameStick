@@ -43,7 +43,7 @@ class Juego:
 
 
 def cargar_consolas(ruta: Path) -> tuple[str, bool, dict[str, Consola]]:
-    datos = json.loads(Path(ruta).read_text(encoding="utf-8"))
+    datos = json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
     consolas = {
         cid: Consola(
             id=cid,
@@ -206,7 +206,7 @@ def _leer_ajustes(ruta: Path) -> dict | None:
         shutil.copyfile(AQUI / "ajustes.example.json", ruta)
         print(f"Creé {ruta}. Abrilo, poné tu contraseña del menú en \"contrasena_menu\" y volvé a correr esto.")
         return None
-    ajustes = json.loads(ruta.read_text(encoding="utf-8"))
+    ajustes = json.loads(ruta.read_text(encoding="utf-8-sig"))
     contrasena = str(ajustes.get("contrasena_menu") or "")
     if contrasena in ("", CONTRASENA_EJEMPLO) or any(c in contrasena for c in '"\r\n'):
         print(f"Poné una contraseña propia (sin comillas) en \"contrasena_menu\" de {ruta}.")
@@ -231,7 +231,7 @@ def _cmd_generar(args: argparse.Namespace) -> int:
 
 
 def _cmd_disco() -> int:
-    texto = sys.stdin.read().strip()
+    texto = sys.stdin.read().lstrip("\ufeff").strip()
     datos = json.loads(texto) if texto else []
     if isinstance(datos, dict):
         datos = [datos]
