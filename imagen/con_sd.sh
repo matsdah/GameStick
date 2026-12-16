@@ -6,7 +6,9 @@
 # Uso: con_sd.sh <puerto> actualizar <biblioteca> <generado>
 #      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen>
 #      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO= y ETIQUETA=)
-# Devuelve el código de la acción (2: la SD no tiene el sistema, 3: errores en la SD).
+#      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
+# Devuelve el código de la acción (2: la SD no tiene el sistema, 3: errores en la SD,
+# 5: la SD tiene menos capacidad real de la que dice).
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -38,7 +40,7 @@ nbd-client -d "$NBD" >/dev/null 2>&1 || true   # por si quedó conectada de una 
 rm -f "$SOCK"
 
 # Primero espera a Windows (TCP); recién entonces crea el socket local para nbd-client.
-socat TCP-LISTEN:"$PUERTO",bind=127.0.0.1,reuseaddr UNIX-LISTEN:"$SOCK",unlink-early &
+socat TCP-LISTEN:"$PUERTO",bind=127.0.0.1,reuseaddr UNIX-LISTEN:"$SOCK",unlink-early 2>/dev/null &
 SOCAT=$!
 LIMITE=$((SECONDS + ESPERA))
 until [ -S "$SOCK" ]; do
@@ -67,6 +69,18 @@ case "$ACCION" in
     revisar)
         echo "TAMANO=$(blockdev --getsize64 "$NBD")"
         echo "ETIQUETA=$(etiqueta_datos "$NBD")"
+        ;;
+    probar)
+        echo "Midiendo la capacidad real de la SD (unos minutos)..."
+        f3probe --destructive --time-ops "$NBD" 2>&1 | tee /tmp/f3probe.txt
+        if grep -q "Good news" /tmp/f3probe.txt; then
+            echo "CAPACIDAD=BUENA"
+        elif grep -q "Bad news" /tmp/f3probe.txt; then
+            echo "CAPACIDAD=FALSA"
+            rc=5
+        else
+            rc=1
+        fi
         ;;
     *)
         echo "Error: acción desconocida '$ACCION'." >&2

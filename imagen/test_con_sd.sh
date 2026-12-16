@@ -59,6 +59,13 @@ ANTES=$(sha256sum < "$W/t1.card")
 verificar "revisar por NBD termina bien" 'con_sd revisar'
 verificar "revisar informa tamaño y etiqueta" 'grep -q "TAMANO=$((3 * 1024**3))" "$W/salida.txt" && grep -q "ETIQUETA=GAMESTICK" "$W/salida.txt"'
 verificar "revisar no cambia la tarjeta" '[ "$(sha256sum < "$W/t1.card")" = "$ANTES" ]'
+verificar "no muestra mensajes internos de socat" '! grep -q socat "$W/salida.txt"'
+
+# --- probar capacidad (f3probe; borra la tarjeta) ---
+truncate -s $((2 * 1024**3)) "$W/t3.card"
+prestar "$W/t3.card"
+verificar "probar por NBD termina bien" 'con_sd probar'
+verificar "probar informa que la tarjeta es buena" 'grep -q "CAPACIDAD=BUENA" "$W/salida.txt"'
 
 # --- errores ---
 truncate -s $((2 * 1024**3)) "$W/t2.card"

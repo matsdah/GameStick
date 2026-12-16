@@ -3,13 +3,14 @@ GameStick: actualiza o reinstala la SD del stick desde la biblioteca de la PC.
   -Modo Actualizar   copia juegos/portadas/ajustes a la SD y respalda partidas en la PC
   -Modo Reinstalar   respalda partidas, graba el sistema en la SD (borra todo) y restaura todo
   -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño y si tiene el sistema
+  -Modo Probar       BORRA la SD y mide su capacidad real (detecta tarjetas falsificadas)
   -Simular           solo genera y muestra qué disco usaría; no toca la SD
 
 Windows no puede pasarle el lector de tarjetas a Ubuntu (ni con wsl --mount ni con usbipd),
 así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py).
 #>
 param(
-    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar')][string]$Modo = 'Actualizar',
+    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Probar')][string]$Modo = 'Actualizar',
     [switch]$Simular,
     [switch]$Elevado
 )
@@ -29,6 +30,7 @@ function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 function Get-MensajeUbuntu([int]$codigo) {
     switch ($codigo) {
         2 { 'Esta SD no tiene el sistema del GameStick (o su instalación quedó a medias). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
+        5 { 'La SD es falsificada o está dañada: tiene menos capacidad real de la que dice. No la uses para el GameStick.' }
         3 { 'La SD tiene errores que no se pudieron reparar solos. Usá "Reinstalar GameStick.bat" (tus partidas se respaldan antes).' }
         default { "Falló un paso en Ubuntu (código $codigo). Revisá los mensajes de arriba." }
     }
@@ -39,6 +41,7 @@ function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl) {
     switch ($modo) {
         'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $ImagenWsl) }
         'Revisar' { return @('revisar') }
+        'Probar' { return @('probar') }
         default { return @('actualizar', $bibWsl, $genWsl) }
     }
 }
@@ -106,6 +109,12 @@ function Invoke-GameStick {
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
         }
 
+        if ($Modo -eq 'Probar') {
+            Write-Host "`nATENCIÓN: la prueba BORRA TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB)" -ForegroundColor Red
+            Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
+            if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
+        }
+
         if ($Modo -eq 'Reinstalar') {
             Write-Host "`nATENCIÓN: se va a BORRAR TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB)" -ForegroundColor Red
             Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
@@ -144,6 +153,7 @@ function Invoke-GameStick {
         switch ($Modo) {
             'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema y copiando la biblioteca (unos minutos)' }
             'Revisar' { Write-Paso 'Leyendo la SD desde Ubuntu' }
+            'Probar' { Write-Paso 'Midiendo la capacidad real de la SD' }
             default { Write-Paso 'Copiando la biblioteca a la SD' }
         }
         Invoke-Wsl bash "$scripts/con_sd.sh" $Puerto @(Get-AccionUbuntu $Modo $bibWsl $genWsl)
@@ -151,6 +161,10 @@ function Invoke-GameStick {
         if (-not $prestamo.WaitForExit(30000)) { throw 'Ubuntu terminó, pero la SD no se liberó. Reiniciá la PC antes de sacarla.' }
         if ($prestamo.ExitCode -ne 0) { throw "El préstamo de la SD terminó con error ($($prestamo.ExitCode))." }
         $prestamo = $null
+        if ($Modo -eq 'Probar') {
+            Write-Host "`nListo: la SD tiene la capacidad que dice. Ya se puede usar Reinstalar." -ForegroundColor Green
+            return 0
+        }
         if ($Modo -eq 'Revisar') {
             Write-Host "`nListo: la SD se leyó bien desde Ubuntu. No se escribió nada." -ForegroundColor Green
             return 0
