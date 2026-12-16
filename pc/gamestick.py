@@ -1,6 +1,7 @@
-"""GameStick: a partir de la biblioteca de la PC (juegos/ y portadas/) genera la
-lista "Mis juegos" de RetroArch, sus miniaturas y la configuración, listas para
-copiar a la SD. También elige qué disco es la SD.
+"""GameStick: a partir de la biblioteca de la PC (juegos/ y portadas/) genera lo que va en la
+carpeta roms/ de la SD del stick (sistema de fábrica CubeGM): una lista gamelist.xml por consola,
+el índice roms/root.dat, las portadas y juegos.tsv (qué archivo de la biblioteca va a qué lugar
+de la SD). También elige qué disco es la SD.
 
 Uso:
   gamestick.py generar [--ajustes P] [--consolas P]
@@ -10,129 +11,160 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
-from dataclasses import dataclass
+import unicodedata
+import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 AQUI = Path(__file__).resolve().parent
-CONTRASENA_EJEMPLO = "cambiame"
-MONTAJE = "/mnt/extended/gamestick"
-CARPETAS_BIBLIOTECA = ["juegos", "portadas", "bios", "config", "config/juegos", "partidas"]
+CARPETAS_BIBLIOTECA = ["juegos", "portadas", "partidas"]
 DISCO_MIN = 8 * 2**30
 DISCO_MAX = 128 * 2**30  # la SD es de 64 GB; deja afuera SSD/HDD externos de 240 GB o más
 AJUSTES_POR_DEFECTO = Path(r"C:\GameStick\ajustes.json")  # fuera de OneDrive
 
-NOMBRE_LISTA = "Mis juegos"
-ARCHIVO_LISTA = NOMBRE_LISTA + ".lpl"
-CARACTERES_PROHIBIDOS_MINIATURA = '&*/:`<>?\\|'
+CABECERA_GAMELIST = '\ufeff<?xml version="1.0"?>\r\n<gameList>\r\n'
+CIERRE_GAMELIST = "</gameList>\r\n"
+FILEINFOS = ["fileinfo.001", "fileinfo.002", "fileinfo.003"]  # chino simplificado, tradicional, coreano
 
 
 @dataclass
 class Consola:
     id: str
     nombre: str
-    core: str
+    carpeta: str
     extensiones: list[str]
+    video_id: int
+    game_type: int
+    timer: str
 
 
 @dataclass
 class Juego:
     consola: Consola
     archivo: Path
-    etiqueta: str
+    acompanantes: list[Path] = field(default_factory=list)  # los .bin de un .cue
+
+    @property
+    def nombre(self) -> str:
+        return self.archivo.stem
 
 
-def cargar_consolas(ruta: Path) -> tuple[str, bool, dict[str, Consola]]:
+def cargar_consolas(ruta: Path) -> tuple[list[str], dict[str, Consola]]:
     datos = json.loads(Path(ruta).read_text(encoding="utf-8-sig"))
     consolas = {
-        cid: Consola(
-            id=cid,
-            nombre=c["nombre"],
-            core=c["core"],
-            extensiones=[e.lower() for e in c["extensiones"]],
-        )
+        cid: Consola(id=cid, nombre=c["nombre"], carpeta=c["carpeta"],
+                     extensiones=[e.lower() for e in c["extensiones"]],
+                     video_id=int(c["video_id"]), game_type=int(c["game_type"]), timer=c["timer"])
         for cid, c in datos["consolas"].items()
     }
-    return datos["core_dir"].rstrip("/"), bool(datos["nombres_utf8"]), consolas
+    return list(datos["orden"]), consolas
 
 
-def escanear_juegos(sd: Path, consolas: dict[str, Consola]) -> tuple[list[Juego], list[str]]:
+def archivos_del_cue(cue: Path) -> list[str]:
+    texto = cue.read_text(encoding="utf-8", errors="replace")
+    return re.findall(r'^\s*FILE\s+"([^"]+)"', texto, re.MULTILINE | re.IGNORECASE)
+
+
+def escanear_juegos(biblioteca: Path, consolas: dict[str, Consola]) -> tuple[list[Juego], list[str]]:
     juegos: list[Juego] = []
     avisos: list[str] = []
-    raiz = Path(sd) / "juegos"
+    raiz = Path(biblioteca) / "juegos"
     if not raiz.is_dir():
         return juegos, avisos
     for carpeta in sorted(p for p in raiz.iterdir() if p.is_dir()):
+        archivos = sorted(p for p in carpeta.iterdir() if p.is_file())
         consola = consolas.get(carpeta.name)
         if consola is None:
-            avisos.append(f"Carpeta de consola desconocida, se ignora: juegos/{carpeta.name}")
+            if archivos:
+                avisos.append(f"El stick no tiene la consola de juegos/{carpeta.name}: esos juegos no se copian")
             continue
-        archivos = sorted(p for p in carpeta.iterdir() if p.is_file())
-        hay_cue = any(a.suffix.lower() == ".cue" for a in archivos)
+        acompanantes: set[str] = set()
+        hay_cue = False
         for archivo in archivos:
-            if archivo.suffix.lower() in consola.extensiones:
-                juegos.append(Juego(consola=consola, archivo=archivo, etiqueta=archivo.stem))
-            elif archivo.suffix.lower() == ".bin" and ".cue" in consola.extensiones:
-                if not hay_cue:  # los .bin son las pistas que el .cue nombra
-                    avisos.append(f"Falta el .cue de juegos/{carpeta.name}/{archivo.name}: "
-                                  "el juego se abre desde un .cue con el mismo nombre")
+            if archivo.suffix.lower() == ".cue" and ".cue" in consola.extensiones:
+                hay_cue = True
+                acompanantes.update(n.casefold() for n in archivos_del_cue(archivo))
+        for archivo in archivos:
+            sufijo = archivo.suffix.lower()
+            if archivo.name.casefold() in acompanantes:
+                continue
+            if sufijo == ".cue" and ".cue" in consola.extensiones:
+                nombres = archivos_del_cue(archivo)
+                rutas = [carpeta / n for n in nombres]
+                faltan = [n for n, r in zip(nombres, rutas) if not r.is_file()]
+                if faltan or not nombres:
+                    avisos.append(f"Al juego juegos/{carpeta.name}/{archivo.name} le falta "
+                                  f"{', '.join(faltan) or 'la pista (.bin)'}: no se copia")
+                    continue
+                juegos.append(Juego(consola, archivo, rutas))
+            elif sufijo in consola.extensiones:
+                juegos.append(Juego(consola, archivo))
+            elif sufijo == ".bin" and ".cue" in consola.extensiones and not hay_cue:
+                avisos.append(f"Falta el .cue de juegos/{carpeta.name}/{archivo.name}: "
+                              "el juego se abre desde un .cue con el mismo nombre")
             else:
                 avisos.append(f"Archivo con extensión no válida para {consola.nombre}, se ignora: "
                               f"juegos/{carpeta.name}/{archivo.name}")
     return juegos, avisos
 
 
-def nombres_unicos(juegos: list[Juego]) -> list[Juego]:
-    usados: set[str] = set()
-    resultado: list[Juego] = []
-    for juego in sorted(juegos, key=lambda j: (j.consola.id, j.archivo.name.casefold())):
-        etiqueta = juego.etiqueta
-        if etiqueta.casefold() in usados:
-            etiqueta = f"{etiqueta} ({juego.consola.nombre})"
-        usados.add(etiqueta.casefold())
-        resultado.append(Juego(consola=juego.consola, archivo=juego.archivo, etiqueta=etiqueta))
-    return resultado
+def clave_busqueda(nombre: str) -> str:
+    sin_acentos = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode("ascii")
+    letras = re.sub(r"[^0-9A-Za-z]", "", sin_acentos)
+    return letras.upper() + letras.lower()
 
 
-def nombre_miniatura(etiqueta: str) -> str:
-    return "".join("_" if c in CARACTERES_PROHIBIDOS_MINIATURA else c for c in etiqueta)
+def ordenar(juegos: list[Juego], orden: list[str]) -> list[Juego]:
+    posicion = {carpeta: i for i, carpeta in enumerate(orden)}
+    return sorted(juegos, key=lambda j: (posicion.get(j.consola.carpeta, len(orden)),
+                                         j.nombre.casefold(), j.archivo.name))
 
 
-def armar_playlist(juegos: list[Juego], sd: Path, core_dir: str, montaje: str = MONTAJE) -> dict:
-    items = []
-    for juego in sorted(juegos, key=lambda j: j.etiqueta.casefold()):
-        relativa = juego.archivo.relative_to(sd).as_posix()
-        items.append({
-            "path": f"{montaje.rstrip('/')}/{relativa}",
-            "label": juego.etiqueta,
-            "core_path": f"{core_dir.rstrip('/')}/{juego.consola.core}",
-            "core_name": juego.consola.nombre,
-            "crc32": "DETECT",
-            "db_name": ARCHIVO_LISTA,
-        })
-    return {
-        "version": "1.5",
-        "default_core_path": "",
-        "default_core_name": "",
-        "label_display_mode": 0,
-        "right_thumbnail_mode": 0,
-        "left_thumbnail_mode": 0,
-        "sort_mode": 0,
-        "items": items,
-    }
+def armar_gamelist(juegos: list[tuple[int, Juego]]) -> str:
+    partes = [CABECERA_GAMELIST]
+    for gid, j in juegos:
+        titulo = escape(f"{gid:05d}  {j.nombre}")
+        campos = [
+            ("gameid", str(gid)),
+            ("path", escape(f"./{j.archivo.name}")),
+            ("image", escape(f"./images/{j.nombre}.png")),
+            ("video_id", str(j.consola.video_id)),
+            ("class_type", str(j.consola.video_id)),
+            ("game_type", str(j.consola.game_type)),
+            ("timer", escape(j.consola.timer)),
+            ("zh_CN", titulo), ("en_US", titulo), ("zh_TW", titulo), ("ko_KR", titulo),
+            ("name", escape(clave_busqueda(j.nombre))),
+        ]
+        partes.append("\t<game>\r\n")
+        partes += [f"\t\t<{k}>{v}</{k}>\r\n" for k, v in campos]
+        partes.append("\t</game>\r\n")
+    partes.append(CIERRE_GAMELIST)
+    return "".join(partes)
 
 
-def escribir_json(datos: dict, ruta: Path) -> None:
-    ruta = Path(ruta)
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    with open(ruta, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(datos, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+def armar_fileinfo(juegos: list[tuple[int, Juego]]) -> str:
+    lineas = []
+    for gid, j in juegos:
+        mayus = f"{gid:05d}  {j.nombre.upper()}"
+        lineas.append("\t".join([f"{j.consola.carpeta}/{j.archivo.name}", mayus, mayus,
+                                 f"{gid:05d}  {j.nombre}", clave_busqueda(j.nombre),
+                                 f"images/{j.nombre}.png"]) + "\n")
+    return "".join(lineas)
+
+
+def escribir_root_dat(juegos: list[tuple[int, Juego]], ruta: Path) -> None:
+    texto = armar_fileinfo(juegos).encode("utf-8")
+    with zipfile.ZipFile(ruta, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for nombre in FILEINFOS:
+            z.writestr(nombre, texto)
 
 
 def ruta_generado(biblioteca: Path) -> Path:
-    return Path(biblioteca).parent / ".generado" / "sistema"
+    return Path(biblioteca).parent / ".generado" / "cubegm"
 
 
 def preparar_biblioteca(biblioteca: Path, consolas: dict[str, Consola]) -> None:
@@ -146,32 +178,19 @@ def preparar_biblioteca(biblioteca: Path, consolas: dict[str, Consola]) -> None:
         shutil.copyfile(AQUI / "LEEME.txt", leeme)
 
 
-def _portadas_de(carpeta: Path) -> dict[str, Path]:
-    if not carpeta.is_dir():
-        return {}
-    return {p.stem: p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() == ".png"}
-
-
-def sincronizar_portadas(juegos: list[Juego], biblioteca: Path, destino: Path) -> list[str]:
+def copiar_portadas(juegos: list[Juego], biblioteca: Path, roms: Path) -> list[str]:
     avisos: list[str] = []
-    destino.mkdir(parents=True, exist_ok=True)
-    esperadas: set[str] = set()
     usadas: set[Path] = set()
-    for juego in juegos:
-        portada = _portadas_de(biblioteca / "portadas" / juego.consola.id).get(juego.archivo.stem)
-        if portada is None:
-            avisos.append(f"Juego sin portada: juegos/{juego.consola.id}/{juego.archivo.name}")
+    for j in juegos:
+        portada = biblioteca / "portadas" / j.consola.id / f"{j.nombre}.png"
+        if not portada.is_file():
+            avisos.append(f"Juego sin portada: juegos/{j.consola.id}/{j.archivo.name}")
             continue
         usadas.add(portada)
-        nombre = nombre_miniatura(juego.etiqueta) + ".png"
-        esperadas.add(nombre)
-        shutil.copyfile(portada, destino / nombre)
-    for vieja in destino.iterdir():
-        if vieja.name not in esperadas:
-            vieja.unlink()
-    raiz_portadas = biblioteca / "portadas"
-    if raiz_portadas.is_dir():
-        for carpeta in sorted(p for p in raiz_portadas.iterdir() if p.is_dir()):
+        shutil.copyfile(portada, roms / j.consola.carpeta / "images" / f"{j.nombre}.png")
+    raiz = biblioteca / "portadas"
+    if raiz.is_dir():
+        for carpeta in sorted(p for p in raiz.iterdir() if p.is_dir()):
             for archivo in sorted(p for p in carpeta.iterdir() if p.is_file()):
                 if archivo.suffix.lower() != ".png":
                     avisos.append(f"Portada que no es PNG, se ignora: portadas/{carpeta.name}/{archivo.name}")
@@ -180,26 +199,33 @@ def sincronizar_portadas(juegos: list[Juego], biblioteca: Path, destino: Path) -
     return avisos
 
 
-def generar(biblioteca: Path, consolas_json: Path, contrasena: str, base_cfg: Path) -> tuple[int, list[str]]:
+def generar(biblioteca: Path, consolas_json: Path) -> tuple[int, list[str]]:
     biblioteca = Path(biblioteca)
-    core_dir, nombres_utf8, consolas = cargar_consolas(consolas_json)
+    orden, consolas = cargar_consolas(consolas_json)
     preparar_biblioteca(biblioteca, consolas)
     destino = ruta_generado(biblioteca)
     if destino.exists():
         shutil.rmtree(destino)
-    destino.mkdir(parents=True)
+    roms = destino / "roms"
+    for carpeta in orden:
+        (roms / carpeta / "images").mkdir(parents=True)
 
     juegos, avisos = escanear_juegos(biblioteca, consolas)
-    juegos = nombres_unicos(juegos)
-    escribir_json(armar_playlist(juegos, biblioteca, core_dir), destino / "playlists" / ARCHIVO_LISTA)
-    avisos += sincronizar_portadas(juegos, biblioteca, destino / "thumbnails" / NOMBRE_LISTA / "Named_Boxarts")
-    texto = Path(base_cfg).read_text(encoding="utf-8").replace("{contrasena}", contrasena)
-    with open(destino / "gamestick.cfg", "w", encoding="utf-8", newline="\n") as f:
-        f.write(texto)
-    if not nombres_utf8:
-        avisos += [f"Nombre con caracteres especiales, puede no abrir en el stick: "
-                   f"{j.archivo.relative_to(biblioteca).as_posix()}" for j in juegos if not j.archivo.name.isascii()]
-    return len(juegos), avisos
+    numerados = list(enumerate(ordenar(juegos, orden), start=1))
+    for carpeta in orden:
+        propios = [(gid, j) for gid, j in numerados if j.consola.carpeta == carpeta]
+        with open(roms / carpeta / "gamelist.xml", "w", encoding="utf-8", newline="") as f:
+            f.write(armar_gamelist(propios))
+    escribir_root_dat(numerados, roms / "root.dat")
+    avisos += copiar_portadas([j for _, j in numerados], biblioteca, roms)
+
+    pares = []
+    for _, j in numerados:
+        for archivo in [j.archivo, *j.acompanantes]:
+            pares.append((archivo.relative_to(biblioteca).as_posix(), f"roms/{j.consola.carpeta}/{archivo.name}"))
+    with open(destino / "juegos.tsv", "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(f"{origen}\t{dest}\n" for origen, dest in sorted(set(pares)))
+    return len(numerados), avisos
 
 
 def elegir_disco(discos: list[dict]) -> int | None:
@@ -213,13 +239,7 @@ def elegir_disco(discos: list[dict]) -> int | None:
 def _leer_ajustes(ruta: Path) -> dict | None:
     if not ruta.exists():
         shutil.copyfile(AQUI / "ajustes.example.json", ruta)
-        print(f"Creé {ruta}. Abrilo, poné tu contraseña del menú en \"contrasena_menu\" y volvé a correr esto.")
-        return None
     ajustes = json.loads(ruta.read_text(encoding="utf-8-sig"))
-    contrasena = str(ajustes.get("contrasena_menu") or "")
-    if contrasena in ("", CONTRASENA_EJEMPLO) or any(c in contrasena for c in '"\r\n'):
-        print(f"Poné una contraseña propia (sin comillas) en \"contrasena_menu\" de {ruta}.")
-        return None
     if not ajustes.get("biblioteca"):
         print(f"Falta \"biblioteca\" en {ruta}.")
         return None
@@ -231,9 +251,9 @@ def _cmd_generar(args: argparse.Namespace) -> int:
     if ajustes is None:
         return 1
     biblioteca = Path(ajustes["biblioteca"])
-    cantidad, avisos = generar(biblioteca, args.consolas, ajustes["contrasena_menu"], AQUI / "retroarch-base.cfg")
+    cantidad, avisos = generar(biblioteca, args.consolas)
     print(f"Biblioteca: {biblioteca}")
-    print(f"{cantidad} juegos en \"{NOMBRE_LISTA}\".")
+    print(f"{cantidad} juegos para el menú del stick.")
     for aviso in avisos:
         print(f"  Aviso: {aviso}")
     return 0 if cantidad else 4  # 4: biblioteca vacía (actualizar borraría todos los juegos de la SD)
