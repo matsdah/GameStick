@@ -71,6 +71,7 @@ def bloquear_volumenes(rutas, intentos=20):
                 if not control(h, LOCK):
                     raise NoSePudoBloquear(f"No pude soltar la unidad {ruta}: cerrá las ventanas que usen la SD.")
             control(h, DISMOUNT)
+            print(f"Unidad de Windows soltada mientras dura el préstamo: {ruta}", file=sys.stderr, flush=True)
         return manejadores
     except BaseException:
         for h in manejadores:
@@ -138,25 +139,100 @@ def _negociar(s, tamano):
         _responder_opcion(s, opt, REP_ERR_UNSUP)
 
 
-def _leer_disco(disco, desde, largo):
-    disco.seek(desde)
-    partes = []
-    falta = largo
-    while falta:
-        parte = disco.read(falta)
-        if not parte:
-            raise OSError("lectura corta")
-        partes.append(parte)
-        falta -= len(parte)
-    return b"".join(partes)
+class DiscoArchivo:
+    """Disco respaldado por un archivo común (Linux, pruebas)."""
+
+    def __init__(self, ruta):
+        self.f = open(ruta, "r+b", buffering=0)
+
+    def leer(self, desde, largo):
+        self.f.seek(desde)
+        partes, falta = [], largo
+        while falta:
+            parte = self.f.read(falta)
+            if not parte:
+                raise OSError("lectura corta")
+            partes.append(parte)
+            falta -= len(parte)
+        return b"".join(partes)
+
+    def escribir(self, desde, datos):
+        self.f.seek(desde)
+        vista = memoryview(datos)
+        while vista:
+            vista = vista[self.f.write(vista):]
+
+    def vaciar(self):
+        os.fsync(self.f.fileno())
+
+    def close(self):
+        self.f.close()
 
 
-def _escribir_disco(disco, desde, datos):
-    disco.seek(desde)
-    vista = memoryview(datos)
-    while vista:
-        n = disco.write(vista)
-        vista = vista[n:]
+class DiscoWindows:
+    """Acceso directo de Windows (CreateFile/ReadFile/WriteFile), como Rufus o Etcher.
+
+    La capa de archivos de C que usa open() devuelve errores genéricos ("Bad file descriptor")
+    con \\\\.\\PhysicalDriveN; acá cada error trae su código de Windows."""
+
+    def __init__(self, ruta):
+        import ctypes
+        from ctypes import wintypes
+        self.ct = ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                  wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong,
+                                       ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD]
+        k.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                               ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        k.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+                                ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        k.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.k = k
+        self.DWORD = wintypes.DWORD
+        # GENERIC_READ|GENERIC_WRITE, compartido lectura/escritura, OPEN_EXISTING
+        h = k.CreateFileW(ruta, 0xC0000000, 0x3, None, 3, 0, None)
+        if h in (None, wintypes.HANDLE(-1).value):
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.h = h
+
+    def _ir(self, desde):
+        if not self.k.SetFilePointerEx(self.h, desde, None, 0):
+            raise self.ct.WinError(self.ct.get_last_error())
+
+    def leer(self, desde, largo):
+        self._ir(desde)
+        buf = self.ct.create_string_buffer(largo)
+        hecho = self.DWORD(0)
+        if not self.k.ReadFile(self.h, buf, largo, self.ct.byref(hecho), None):
+            raise self.ct.WinError(self.ct.get_last_error())
+        if hecho.value != largo:
+            raise OSError(f"lectura corta ({hecho.value} de {largo} bytes)")
+        return buf.raw
+
+    def escribir(self, desde, datos):
+        self._ir(desde)
+        hecho = self.DWORD(0)
+        if not self.k.WriteFile(self.h, bytes(datos), len(datos), self.ct.byref(hecho), None):
+            raise self.ct.WinError(self.ct.get_last_error())
+        if hecho.value != len(datos):
+            raise OSError(f"escritura corta ({hecho.value} de {len(datos)} bytes)")
+
+    def vaciar(self):
+        if not self.k.FlushFileBuffers(self.h):
+            raise self.ct.WinError(self.ct.get_last_error())
+
+    def close(self):
+        if self.h:
+            self.k.CloseHandle(self.h)
+            self.h = None
+
+
+def abrir_disco(ruta):
+    return DiscoWindows(ruta) if sys.platform == "win32" else DiscoArchivo(ruta)
 
 
 def servir(s, disco, tamano):
@@ -183,7 +259,7 @@ def servir(s, disco, tamano):
                     error = EINVAL
                 else:
                     try:
-                        datos = _leer_disco(disco, desde, largo)
+                        datos = disco.leer(desde, largo)
                     except OSError as e:
                         avisar("leer", desde, largo, e)
                         error = EIO
@@ -193,13 +269,13 @@ def servir(s, disco, tamano):
                     error = ENOSPC
                 else:
                     try:
-                        _escribir_disco(disco, desde, carga)
+                        disco.escribir(desde, carga)
                     except OSError as e:
                         avisar("escribir", desde, largo, e)
                         error = EIO
             elif tipo == CMD_FLUSH:
                 try:
-                    os.fsync(disco.fileno())
+                    disco.vaciar()
                 except OSError as e:
                     avisar("vaciar el caché de", 0, 0, e)
                     error = EIO
@@ -210,7 +286,7 @@ def servir(s, disco, tamano):
         return
     finally:
         try:
-            os.fsync(disco.fileno())
+            disco.vaciar()
         except OSError:
             pass
 
@@ -249,7 +325,12 @@ def main(argv=None):
         print(e, file=sys.stderr)
         return 2
     try:
-        with open(a.ruta, "r+b", buffering=0) as disco:
+        try:
+            disco = abrir_disco(a.ruta)
+        except OSError as e:
+            print(f"No pude abrir la SD: {e}", file=sys.stderr)
+            return 1
+        try:
             try:
                 s = conectar(a.puerto, a.espera)
             except OSError:
@@ -257,6 +338,8 @@ def main(argv=None):
                 return 1
             with s:
                 servir(s, disco, tamano)
+        finally:
+            disco.close()
         return 0
     finally:
         soltar_volumenes(manejadores)

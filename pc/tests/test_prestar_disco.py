@@ -80,7 +80,7 @@ class TestPrestarDisco(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.ruta = Path(self.dir.name) / "tarjeta.img"
         self.ruta.write_bytes(bytes(range(256)) * (TAMANO // 256))
-        self.disco = open(self.ruta, "r+b", buffering=0)
+        self.disco = prestar_disco.abrir_disco(str(self.ruta))
         self.lado_servidor, lado_cliente = socket.socketpair()
         self.hilo = threading.Thread(target=prestar_disco.servir,
                                      args=(self.lado_servidor, self.disco, TAMANO), daemon=True)
@@ -147,20 +147,17 @@ class TestPrestarDisco(unittest.TestCase):
 
 
 class DiscoQueNoDejaEscribir:
-    def __init__(self):
-        self.pos = 0
+    def leer(self, desde, largo):
+        return bytes(largo)
 
-    def seek(self, pos):
-        self.pos = pos
-
-    def read(self, n):
-        return bytes(n)
-
-    def write(self, datos):
+    def escribir(self, desde, datos):
         raise PermissionError(13, "Acceso denegado")
 
-    def fileno(self):
-        raise OSError("sin descriptor")
+    def vaciar(self):
+        pass
+
+    def close(self):
+        pass
 
 
 class TestErroresDelDisco(unittest.TestCase):
@@ -188,6 +185,42 @@ class TestErroresDelDisco(unittest.TestCase):
         self.assertIn("4096", texto)
         self.assertIn("Acceso denegado", texto)
         self.assertEqual(texto.count("No pude"), 1)
+
+
+@unittest.skipUnless(sys.platform == "win32", "solo Windows")
+class TestDiscoWindows(unittest.TestCase):
+    """El acceso directo de Windows (el que se usa con la SD), probado sobre un archivo."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.ruta = Path(self.dir.name) / "tarjeta.img"
+        self.ruta.write_bytes(bytes(TAMANO))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_abrir_disco_en_windows_usa_acceso_directo(self):
+        disco = prestar_disco.abrir_disco(str(self.ruta))
+        try:
+            self.assertIsInstance(disco, prestar_disco.DiscoWindows)
+        finally:
+            disco.close()
+
+    def test_escribe_y_lee_en_la_posicion_pedida(self):
+        disco = prestar_disco.DiscoWindows(str(self.ruta))
+        try:
+            disco.escribir(8192, b"\x5A" * 4096)
+            disco.vaciar()
+            self.assertEqual(disco.leer(8192, 4096), b"\x5A" * 4096)
+            self.assertEqual(disco.leer(0, 512), bytes(512))
+        finally:
+            disco.close()
+        self.assertEqual(self.ruta.read_bytes()[8192:8192 + 4096], b"\x5A" * 4096)
+
+    def test_error_de_windows_trae_su_codigo(self):
+        with self.assertRaises(OSError) as e:
+            prestar_disco.DiscoWindows(str(Path(self.dir.name) / "no-existe.img"))
+        self.assertIsNotNone(e.exception.winerror)
 
 
 class TestBloquearVolumenes(unittest.TestCase):
