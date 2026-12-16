@@ -21,6 +21,10 @@ La SD no se puede leer desde Windows (el chip del stick necesita su cargador jus
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
+## Si Windows no deja escribir en la SD
+
+Seguridad de Windows tiene activado el "Acceso controlado a carpetas", que bloquea escrituras directas a discos. Para que Actualizar y Reinstalar funcionen, `python.exe` tiene que estar en sus aplicaciones permitidas (Protección contra virus y amenazas → Administrar la protección contra ransomware → Permitir una aplicación). Si Python se actualiza y cambia de carpeta, hay que volver a permitirlo.
+
 ## Si la SD se formateó o es nueva
 
 Doble clic en `Reinstalar GameStick.bat`: graba el sistema (borra la SD, pide escribir `SI`) y copia tu biblioteca y tus partidas respaldadas.

@@ -22,6 +22,9 @@ Test-Caso 'mensajes de Python con acentos se leen bien' {
 Test-Caso 'código 2 de Ubuntu se explica con Reinstalar' {
     (Get-MensajeUbuntu 2) -like '*Reinstalar GameStick.bat*'
 }
+Test-Caso 'código 6 nombra la protección de Defender' {
+    (Get-MensajeUbuntu 6) -like '*Acceso controlado a carpetas*'
+}
 Test-Caso 'código 3 de Ubuntu se explica' {
     (Get-MensajeUbuntu 3) -like '*errores*'
 }
