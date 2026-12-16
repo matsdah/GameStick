@@ -1,0 +1,5 @@
+local/
+*.img
+*.zip
+pc/ajustes.local.json
+__pycache__/
