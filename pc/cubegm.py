@@ -1,0 +1,179 @@
+"""Aplica a la SD del stick (sistema de fábrica CubeGM, ya montada) lo que generó gamestick.py.
+Corre dentro de Ubuntu sobre la FAT32 de la SD; solo usa la biblioteca estándar.
+
+Uso:
+  cubegm.py sincronizar <sd> <biblioteca> <generado> [--restaurar]
+  cubegm.py respaldar <sd> <biblioteca>
+  cubegm.py revisar <sd>
+Sale con 2 si la SD no tiene CubeGM (no se escribe nada).
+
+- Solo escribe en roms/ y, al restaurar, en cubegm/saves y cubegm/states. Nunca en el resto de cubegm/.
+- Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
+  lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+CARPETAS_PARTIDAS = ["saves", "states"]
+TOLERANCIA_FECHA = 2  # FAT guarda la hora de modificación con 2 s de precisión
+
+
+class NoEsCubeGM(Exception):
+    pass
+
+
+def es_cubegm(sd: Path) -> bool:
+    return (Path(sd) / "cubegm" / "rkgame").is_file()
+
+
+def iguales(origen: Path, destino: Path) -> bool:
+    if not destino.is_file():
+        return False
+    a, b = origen.stat(), destino.stat()
+    return a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) <= TOLERANCIA_FECHA
+
+
+def copiar(origen: Path, destino: Path) -> bool:
+    """Copia si cambió; conserva la fecha. Sin copystat: FAT no acepta chmod."""
+    if iguales(origen, destino):
+        return False
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(origen, destino)
+    t = origen.stat().st_mtime
+    os.utime(destino, (t, t))
+    return True
+
+
+def archivos_bajo(raiz: Path) -> list[Path]:
+    return sorted(p for p in raiz.rglob("*") if p.is_file()) if raiz.is_dir() else []
+
+
+def respaldar(sd: Path, biblioteca: Path) -> int:
+    sd, biblioteca = Path(sd), Path(biblioteca)
+    historial = biblioteca / "partidas-anteriores" / time.strftime("%Y-%m-%d_%H%M%S")
+    copiados = 0
+    for carpeta in CARPETAS_PARTIDAS:
+        raiz = sd / "cubegm" / carpeta
+        for origen in archivos_bajo(raiz):
+            relativa = Path(carpeta) / origen.relative_to(raiz)
+            destino = biblioteca / "partidas" / relativa
+            if iguales(origen, destino):
+                continue
+            if destino.is_file():
+                viejo = historial / relativa
+                viejo.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(destino), str(viejo))
+            copiados += copiar(origen, destino)
+    return copiados
+
+
+def restaurar(sd: Path, biblioteca: Path) -> int:
+    sd, biblioteca = Path(sd), Path(biblioteca)
+    copiados = 0
+    for carpeta in CARPETAS_PARTIDAS:
+        raiz = biblioteca / "partidas" / carpeta
+        for origen in archivos_bajo(raiz):
+            copiados += copiar(origen, sd / "cubegm" / carpeta / origen.relative_to(raiz))
+    return copiados
+
+
+def leer_juegos_tsv(ruta: Path) -> dict[str, str]:
+    """destino relativo a la SD -> origen relativo a la biblioteca"""
+    pares = {}
+    for linea in ruta.read_text(encoding="utf-8").splitlines():
+        if linea.strip():
+            origen, destino = linea.split("\t")
+            pares[destino] = origen
+    return pares
+
+
+def espejar(origen: Path, destino: Path) -> None:
+    """Deja en destino exactamente los archivos de origen (sin subcarpetas)."""
+    destino.mkdir(parents=True, exist_ok=True)
+    nombres = {p.name for p in origen.iterdir() if p.is_file()} if origen.is_dir() else set()
+    for p in destino.iterdir():
+        if p.is_file() and p.name not in nombres:
+            p.unlink()
+    for nombre in sorted(nombres):
+        copiar(origen / nombre, destino / nombre)
+
+
+def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: bool = False) -> None:
+    sd, biblioteca, generado = Path(sd), Path(biblioteca), Path(generado)
+    if not es_cubegm(sd):
+        raise NoEsCubeGM(str(sd))
+    if restaurar_partidas:
+        print("Devolviendo tus partidas a la SD...")
+        restaurar(sd, biblioteca)
+    print("Respaldando partidas en la PC...")
+    respaldar(sd, biblioteca)
+
+    queridos = leer_juegos_tsv(generado / "juegos.tsv")
+    carpetas = sorted(p.name for p in (generado / "roms").iterdir() if p.is_dir())
+    print("Quitando de la SD los juegos que no están en tu biblioteca...")
+    for carpeta in carpetas:
+        en_sd = sd / "roms" / carpeta
+        en_sd.mkdir(parents=True, exist_ok=True)
+        for p in en_sd.iterdir():
+            if p.is_file() and p.name != "gamelist.xml" and f"roms/{carpeta}/{p.name}" not in queridos:
+                p.unlink()
+    print("Copiando tus juegos...")
+    for destino, origen in sorted(queridos.items()):
+        copiar(biblioteca / origen, sd / destino)
+    print("Copiando portadas y listas...")
+    for carpeta in carpetas:
+        espejar(generado / "roms" / carpeta / "images", sd / "roms" / carpeta / "images")
+        shutil.copyfile(generado / "roms" / carpeta / "gamelist.xml", sd / "roms" / carpeta / "gamelist.xml")
+    shutil.copyfile(generado / "roms" / "root.dat", sd / "roms" / "root.dat")
+
+
+def revisar(sd: Path) -> dict:
+    sd = Path(sd)
+    juegos = None
+    try:
+        with zipfile.ZipFile(sd / "roms" / "root.dat") as z:
+            texto = z.read("fileinfo.001").decode("utf-8", errors="replace")
+        juegos = sum(1 for linea in texto.splitlines() if linea.strip())
+    except (OSError, KeyError, zipfile.BadZipFile):
+        pass
+    return {"cubegm": es_cubegm(sd), "juegos": juegos}
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(__doc__)
+        return 1
+    comando, args = argv[0], argv[1:]
+    try:
+        if comando == "sincronizar":
+            sincronizar(args[0], args[1], args[2], restaurar_partidas="--restaurar" in args[3:])
+            print("SINCRONIZADO")
+        elif comando == "respaldar":
+            if not es_cubegm(args[0]):
+                print("La SD no tiene el sistema del stick: no hay partidas para respaldar.")
+                return 0
+            print(f"Respaldando partidas en la PC... ({respaldar(args[0], args[1])} archivos nuevos o cambiados)")
+            print("RESPALDADO")
+        elif comando == "revisar":
+            estado = revisar(args[0])
+            print(f"CUBEGM={'SI' if estado['cubegm'] else 'NO'}")
+            print(f"JUEGOS={'' if estado['juegos'] is None else estado['juegos']}")
+        else:
+            print(f"Comando desconocido: {comando}", file=sys.stderr)
+            return 1
+    except NoEsCubeGM:
+        print("Error: la SD no tiene el sistema de fábrica del stick (falta cubegm/rkgame).", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main(sys.argv[1:]))

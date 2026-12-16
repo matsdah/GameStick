@@ -1,0 +1,110 @@
+import os
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import cubegm  # noqa: E402
+from test_lista import crear  # noqa: E402
+
+
+class TestCubeGM(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.sd, self.bib, self.gen = base / "sd", base / "biblioteca", base / "gen"
+        crear(self.sd, "cubegm/rkgame", b"ELF")
+        crear(self.sd, "cubegm/setting.xml", b"<config/>")
+        crear(self.sd, "roms/psx/tekken.img", b"fabrica")
+        crear(self.sd, "roms/psx/images/tekken.png", b"fab")
+        crear(self.sd, "roms/psx/gamelist.xml", b"viejo")
+        crear(self.sd, "roms/psx/古墓丽影.pbp", b"fabrica")
+        crear(self.sd, "roms/nes/Contra.zip", b"fabrica")
+        crear(self.sd, "roms/nes/gamelist.xml", b"viejo")
+        crear(self.sd, "roms/root.dat", b"viejo")
+        crear(self.sd, "cubegm/saves/PS/Crash.mcr", b"partida")
+        crear(self.sd, "cubegm/states/PS/Crash.st0", b"estado")
+        crear(self.bib, "juegos/psx/Crash.cue", b"cue")
+        crear(self.bib, "juegos/psx/Crash.bin", b"bin")
+        crear(self.gen, "roms/psx/gamelist.xml", b"lista psx")
+        crear(self.gen, "roms/psx/images/Crash.png", b"PNG")
+        crear(self.gen, "roms/nes/gamelist.xml", b"lista nes vacia")
+        (self.gen / "roms/nes/images").mkdir(parents=True)
+        with zipfile.ZipFile(self.gen / "roms/root.dat", "w") as z:
+            for n in ("fileinfo.001", "fileinfo.002", "fileinfo.003"):
+                z.writestr(n, "psx/Crash.cue\ta\tb\tc\td\te\n")
+        (self.gen / "juegos.tsv").write_text(
+            "juegos/psx/Crash.bin\troms/psx/Crash.bin\njuegos/psx/Crash.cue\troms/psx/Crash.cue\n", encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def archivos(self, raiz: Path) -> list[str]:
+        return sorted(p.relative_to(raiz).as_posix() for p in raiz.rglob("*") if p.is_file())
+
+    def test_sincronizar_deja_solo_la_biblioteca(self):
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        roms = [a for a in self.archivos(self.sd) if a.startswith("roms/")]
+        self.assertEqual(roms, ["roms/nes/gamelist.xml", "roms/psx/Crash.bin", "roms/psx/Crash.cue",
+                                "roms/psx/gamelist.xml", "roms/psx/images/Crash.png", "roms/root.dat"])
+        self.assertEqual((self.sd / "roms/psx/gamelist.xml").read_bytes(), b"lista psx")
+        self.assertEqual((self.sd / "roms/root.dat").read_bytes(), (self.gen / "roms/root.dat").read_bytes())
+        self.assertEqual((self.sd / "roms/psx/Crash.bin").read_bytes(), b"bin")
+
+    def test_sincronizar_no_toca_el_sistema(self):
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "cubegm/rkgame").read_bytes(), b"ELF")
+        self.assertEqual((self.sd / "cubegm/setting.xml").read_bytes(), b"<config/>")
+        self.assertEqual((self.sd / "cubegm/saves/PS/Crash.mcr").read_bytes(), b"partida")
+
+    def test_no_recopia_lo_que_no_cambio(self):
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        en_sd = self.sd / "roms/psx/Crash.bin"
+        en_sd.write_bytes(b"BIN")  # mismo tamaño: si se recopiara volvería a "bin"
+        t = (self.bib / "juegos/psx/Crash.bin").stat().st_mtime
+        os.utime(en_sd, (t + 1, t + 1))  # FAT guarda la hora con 2 s de precisión
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual(en_sd.read_bytes(), b"BIN")
+
+    def test_recopia_si_cambio(self):
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        (self.bib / "juegos/psx/Crash.bin").write_bytes(b"bin nuevo")
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "roms/psx/Crash.bin").read_bytes(), b"bin nuevo")
+
+    def test_respalda_partidas_con_historial(self):
+        crear(self.bib, "partidas/saves/PS/Crash.mcr", b"vieja")
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.bib / "partidas/saves/PS/Crash.mcr").read_bytes(), b"partida")
+        self.assertEqual((self.bib / "partidas/states/PS/Crash.st0").read_bytes(), b"estado")
+        historial = list((self.bib / "partidas-anteriores").rglob("Crash.mcr"))
+        self.assertEqual([p.read_bytes() for p in historial], [b"vieja"])
+
+    def test_restaurar_devuelve_las_partidas(self):
+        crear(self.bib, "partidas/saves/PS/Spyro.mcr", b"spyro")
+        cubegm.restaurar(self.sd, self.bib)
+        self.assertEqual((self.sd / "cubegm/saves/PS/Spyro.mcr").read_bytes(), b"spyro")
+
+    def test_sd_sin_cubegm_no_se_toca(self):
+        (self.sd / "cubegm/rkgame").unlink()
+        antes = self.archivos(self.sd)
+        with self.assertRaises(cubegm.NoEsCubeGM):
+            cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual(self.archivos(self.sd), antes)
+        self.assertEqual(cubegm.main(["sincronizar", str(self.sd), str(self.bib), str(self.gen)]), 2)
+
+    def test_revisar(self):
+        self.assertEqual(cubegm.revisar(self.sd), {"cubegm": True, "juegos": None})
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual(cubegm.revisar(self.sd), {"cubegm": True, "juegos": 1})
+
+    def test_respaldar_sd_sin_cubegm_no_falla(self):
+        (self.sd / "cubegm/rkgame").unlink()
+        self.assertEqual(cubegm.main(["respaldar", str(self.sd), str(self.bib)]), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
