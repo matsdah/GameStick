@@ -1,23 +1,26 @@
-"""Actualiza la SD del GameStick: arma la lista "Mis juegos" de RetroArch,
-copia las portadas y escribe la configuración, a partir de las carpetas
-juegos/ y portadas/ de la SD."""
+"""GameStick: a partir de la biblioteca de la PC (juegos/ y portadas/) genera la
+lista "Mis juegos" de RetroArch, sus miniaturas y la configuración, listas para
+copiar a la SD. También elige qué disco es la SD.
+
+Uso:
+  gamestick.py generar [--ajustes P] [--consolas P]
+  gamestick.py disco            (lee Get-Disk en JSON por stdin, imprime el número)
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import shutil
-import string
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-ETIQUETA_SD = "GAMESTICK"
 CONTRASENA_EJEMPLO = "cambiame"
-CARPETAS_FIJAS = ["juegos", "portadas", "bios", "config", "config/juegos", "partidas", ".sistema"]
-RUTA_LISTA = Path(".sistema/playlists/Mis juegos.lpl")
-RUTA_MINIATURAS = Path(".sistema/thumbnails/Mis juegos/Named_Boxarts")
-RUTA_CFG = Path(".sistema/gamestick.cfg")
+MONTAJE = "/mnt/extended/gamestick"
+CARPETAS_BIBLIOTECA = ["juegos", "portadas", "bios", "config", "config/juegos", "partidas"]
+DISCO_MIN = 8 * 2**30
+DISCO_MAX = 256 * 2**30
 
 NOMBRE_LISTA = "Mis juegos"
 ARCHIVO_LISTA = NOMBRE_LISTA + ".lpl"
@@ -89,7 +92,7 @@ def nombre_miniatura(etiqueta: str) -> str:
     return "".join("_" if c in CARACTERES_PROHIBIDOS_MINIATURA else c for c in etiqueta)
 
 
-def armar_playlist(juegos: list[Juego], sd: Path, core_dir: str, montaje: str = "/mnt/extended") -> dict:
+def armar_playlist(juegos: list[Juego], sd: Path, core_dir: str, montaje: str = MONTAJE) -> dict:
     items = []
     for juego in sorted(juegos, key=lambda j: j.etiqueta.casefold()):
         relativa = juego.archivo.relative_to(sd).as_posix()
@@ -121,31 +124,17 @@ def escribir_json(datos: dict, ruta: Path) -> None:
         f.write("\n")
 
 
-def _etiqueta_volumen(raiz: str) -> str | None:
-    import ctypes
-
-    nombre = ctypes.create_unicode_buffer(261)
-    ok = ctypes.windll.kernel32.GetVolumeInformationW(
-        ctypes.c_wchar_p(raiz), nombre, 261, None, None, None, None, 0)
-    return nombre.value if ok else None
+def ruta_generado(biblioteca: Path) -> Path:
+    return Path(biblioteca).parent / ".generado" / "sistema"
 
 
-def buscar_sd(forzada: str | None = None) -> Path | None:
-    if forzada:
-        raiz = forzada.rstrip("\\/:") + ":\\"
-        return Path(raiz) if _etiqueta_volumen(raiz) == ETIQUETA_SD else None
-    encontradas = [f"{letra}:\\" for letra in string.ascii_uppercase
-                   if Path(f"{letra}:\\").exists() and _etiqueta_volumen(f"{letra}:\\") == ETIQUETA_SD]
-    return Path(encontradas[0]) if len(encontradas) == 1 else None
-
-
-def preparar_sd(sd: Path, consolas: dict[str, Consola]) -> None:
-    for carpeta in CARPETAS_FIJAS:
-        (sd / carpeta).mkdir(parents=True, exist_ok=True)
+def preparar_biblioteca(biblioteca: Path, consolas: dict[str, Consola]) -> None:
+    for carpeta in CARPETAS_BIBLIOTECA:
+        (biblioteca / carpeta).mkdir(parents=True, exist_ok=True)
     for cid in consolas:
-        (sd / "juegos" / cid).mkdir(exist_ok=True)
-        (sd / "portadas" / cid).mkdir(exist_ok=True)
-    leeme = sd / "LEEME.txt"
+        (biblioteca / "juegos" / cid).mkdir(exist_ok=True)
+        (biblioteca / "portadas" / cid).mkdir(exist_ok=True)
+    leeme = biblioteca / "LEEME.txt"
     if not leeme.exists():
         shutil.copyfile(AQUI / "LEEME.txt", leeme)
 
@@ -156,14 +145,13 @@ def _portadas_de(carpeta: Path) -> dict[str, Path]:
     return {p.stem: p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() == ".png"}
 
 
-def sincronizar_portadas(juegos: list[Juego], sd: Path) -> list[str]:
+def sincronizar_portadas(juegos: list[Juego], biblioteca: Path, destino: Path) -> list[str]:
     avisos: list[str] = []
-    destino = sd / RUTA_MINIATURAS
     destino.mkdir(parents=True, exist_ok=True)
     esperadas: set[str] = set()
     usadas: set[Path] = set()
     for juego in juegos:
-        portada = _portadas_de(sd / "portadas" / juego.consola.id).get(juego.archivo.stem)
+        portada = _portadas_de(biblioteca / "portadas" / juego.consola.id).get(juego.archivo.stem)
         if portada is None:
             avisos.append(f"Juego sin portada: juegos/{juego.consola.id}/{juego.archivo.name}")
             continue
@@ -174,7 +162,7 @@ def sincronizar_portadas(juegos: list[Juego], sd: Path) -> list[str]:
     for vieja in destino.iterdir():
         if vieja.name not in esperadas:
             vieja.unlink()
-    raiz_portadas = sd / "portadas"
+    raiz_portadas = biblioteca / "portadas"
     if raiz_portadas.is_dir():
         for carpeta in sorted(p for p in raiz_portadas.iterdir() if p.is_dir()):
             for archivo in sorted(p for p in carpeta.iterdir() if p.is_file()):
@@ -185,12 +173,32 @@ def sincronizar_portadas(juegos: list[Juego], sd: Path) -> list[str]:
     return avisos
 
 
-def escribir_cfg(sd: Path, contrasena: str, base: Path) -> None:
-    texto = Path(base).read_text(encoding="utf-8").replace("{contrasena}", contrasena)
-    ruta = sd / RUTA_CFG
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    with open(ruta, "w", encoding="utf-8", newline="\n") as f:
+def generar(biblioteca: Path, consolas_json: Path, contrasena: str, base_cfg: Path) -> tuple[int, list[str]]:
+    biblioteca = Path(biblioteca)
+    core_dir, nombres_utf8, consolas = cargar_consolas(consolas_json)
+    preparar_biblioteca(biblioteca, consolas)
+    destino = ruta_generado(biblioteca)
+    if destino.exists():
+        shutil.rmtree(destino)
+    destino.mkdir(parents=True)
+
+    juegos, avisos = escanear_juegos(biblioteca, consolas)
+    juegos = nombres_unicos(juegos)
+    escribir_json(armar_playlist(juegos, biblioteca, core_dir), destino / "playlists" / ARCHIVO_LISTA)
+    avisos += sincronizar_portadas(juegos, biblioteca, destino / "thumbnails" / NOMBRE_LISTA / "Named_Boxarts")
+    texto = Path(base_cfg).read_text(encoding="utf-8").replace("{contrasena}", contrasena)
+    with open(destino / "gamestick.cfg", "w", encoding="utf-8", newline="\n") as f:
         f.write(texto)
+    if not nombres_utf8:
+        avisos += [f"Nombre con caracteres especiales, puede no abrir en el stick: "
+                   f"{j.archivo.relative_to(biblioteca).as_posix()}" for j in juegos if not j.archivo.name.isascii()]
+    return len(juegos), avisos
+
+
+def elegir_disco(discos: list[dict]) -> int | None:
+    candidatos = [d for d in discos
+                  if str(d.get("BusType")) == "USB" and DISCO_MIN <= int(d.get("Size") or 0) <= DISCO_MAX]
+    return int(candidatos[0]["Number"]) if len(candidatos) == 1 else None
 
 
 def _leer_ajustes(ruta: Path) -> dict | None:
@@ -203,41 +211,49 @@ def _leer_ajustes(ruta: Path) -> dict | None:
     if contrasena in ("", CONTRASENA_EJEMPLO) or any(c in contrasena for c in '"\r\n'):
         print(f"Poné una contraseña propia (sin comillas) en \"contrasena_menu\" de {ruta}.")
         return None
+    if not ajustes.get("biblioteca"):
+        print(f"Falta \"biblioteca\" en {ruta}.")
+        return None
     return ajustes
 
 
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Actualiza la SD GAMESTICK.")
-    parser.add_argument("--sd", help="Letra de la unidad de la SD, por ejemplo E:")
-    parser.add_argument("--ajustes", type=Path, default=AQUI / "ajustes.local.json")
-    parser.add_argument("--consolas", type=Path, default=AQUI / "consolas.json")
-    args = parser.parse_args(argv)
-
+def _cmd_generar(args: argparse.Namespace) -> int:
     ajustes = _leer_ajustes(args.ajustes)
     if ajustes is None:
         return 1
-    core_dir, nombres_utf8, consolas = cargar_consolas(args.consolas)
-
-    sd = buscar_sd(args.sd or ajustes.get("sd"))
-    if sd is None:
-        print(f"No encontré la SD {ETIQUETA_SD}. Poné la SD en la PC (o indicá la letra con --sd E:).")
-        return 2
-
-    preparar_sd(sd, consolas)
-    juegos, avisos = escanear_juegos(sd, consolas)
-    juegos = nombres_unicos(juegos)
-    escribir_json(armar_playlist(juegos, sd, core_dir), sd / RUTA_LISTA)
-    avisos += sincronizar_portadas(juegos, sd)
-    escribir_cfg(sd, ajustes["contrasena_menu"], AQUI / "retroarch-base.cfg")
-    if not nombres_utf8:
-        avisos += [f"Nombre con acentos u otros caracteres especiales, puede no abrir en el stick: "
-                   f"{j.archivo.relative_to(sd).as_posix()}" for j in juegos if not j.archivo.name.isascii()]
-
-    print(f"Listo: {len(juegos)} juegos en \"{NOMBRE_LISTA}\" ({sd}).")
+    biblioteca = Path(ajustes["biblioteca"])
+    cantidad, avisos = generar(biblioteca, args.consolas, ajustes["contrasena_menu"], AQUI / "retroarch-base.cfg")
+    print(f"Biblioteca: {biblioteca}")
+    print(f"{cantidad} juegos en \"{NOMBRE_LISTA}\".")
     for aviso in avisos:
         print(f"  Aviso: {aviso}")
-    print("Expulsá la SD desde Windows antes de sacarla.")
     return 0
+
+
+def _cmd_disco() -> int:
+    texto = sys.stdin.read().strip()
+    datos = json.loads(texto) if texto else []
+    if isinstance(datos, dict):
+        datos = [datos]
+    numero = elegir_disco(datos)
+    if numero is None:
+        print("No encontré la SD: tiene que haber exactamente un disco USB de entre 8 y 256 GB conectado.")
+        return 3
+    print(numero)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="GameStick")
+    sub = parser.add_subparsers(dest="comando", required=True)
+    gen = sub.add_parser("generar")
+    gen.add_argument("--ajustes", type=Path, default=AQUI / "ajustes.local.json")
+    gen.add_argument("--consolas", type=Path, default=AQUI / "consolas.json")
+    sub.add_parser("disco")
+    args = parser.parse_args(argv)
+    if args.comando == "generar":
+        return _cmd_generar(args)
+    return _cmd_disco()
 
 
 if __name__ == "__main__":

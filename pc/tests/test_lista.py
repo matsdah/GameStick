@@ -82,7 +82,7 @@ class TestLista(ConSD):
         etiquetas = [i["label"] for i in lista["items"]]
         self.assertEqual(etiquetas, sorted(etiquetas, key=str.casefold))
         item = next(i for i in lista["items"] if i["label"].startswith("Ñandú"))
-        self.assertEqual(item["path"], "/mnt/extended/juegos/snes/Ñandú's Quest (Rev 1).sfc")
+        self.assertEqual(item["path"], "/mnt/extended/gamestick/juegos/snes/Ñandú's Quest (Rev 1).sfc")
         self.assertEqual(item["label"], "Ñandú's Quest (Rev 1)")
         self.assertEqual(item["core_path"], CORE_DIR + "/snes9x_libretro.so")
         self.assertEqual(item["core_name"], "Super Nintendo")
