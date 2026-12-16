@@ -8,7 +8,7 @@
 #      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO= y ETIQUETA=)
 #      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
 # Devuelve el código de la acción (2: la SD no tiene el sistema, 3: errores en la SD,
-# 5: la SD tiene menos capacidad real de la que dice).
+# 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD).
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -50,7 +50,8 @@ until [ -S "$SOCK" ]; do
     fi
     sleep 0.25
 done
-if ! nbd-client -unix "$SOCK" "$NBD" -b 512 -t 300 >/dev/null 2>&1; then
+SOLO_LECTURA=(); [ -n "${GS_NBD_SOLO_LECTURA:-}" ] && SOLO_LECTURA=(-readonly)   # para las pruebas
+if ! nbd-client -unix "$SOCK" "$NBD" -b 512 -t 300 "${SOLO_LECTURA[@]}" >/dev/null 2>&1; then
     echo "Error: no pude conectar la SD prestada." >&2
     exit 1
 fi
@@ -71,6 +72,15 @@ case "$ACCION" in
         echo "ETIQUETA=$(etiqueta_datos "$NBD")"
         ;;
     probar)
+        # Antes de medir, una escritura de prueba: si Windows no deja escribir, f3probe diría
+        # "dañada" sin que la tarjeta tenga la culpa.
+        head -c 1048576 /dev/urandom > /tmp/gs-bloque
+        if ! dd if=/tmp/gs-bloque of="$NBD" bs=1M seek=16 count=1 oflag=direct status=none 2>/dev/null \
+           || ! blockdev --flushbufs "$NBD" \
+           || ! cmp -s /tmp/gs-bloque <(dd if="$NBD" bs=1M skip=16 count=1 iflag=fullblock status=none 2>/dev/null); then
+            echo "ESCRITURA=FALLA"
+            exit 6
+        fi
         echo "Midiendo la capacidad real de la SD (unos minutos)..."
         f3probe --destructive --time-ops "$NBD" 2>&1 | tee /tmp/f3probe.txt
         if grep -q "Good news" /tmp/f3probe.txt; then

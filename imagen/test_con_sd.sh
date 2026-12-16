@@ -66,6 +66,9 @@ truncate -s $((2 * 1024**3)) "$W/t3.card"
 prestar "$W/t3.card"
 verificar "probar por NBD termina bien" 'con_sd probar'
 verificar "probar informa que la tarjeta es buena" 'grep -q "CAPACIDAD=BUENA" "$W/salida.txt"'
+prestar "$W/t3.card"
+GS_NBD_SOLO_LECTURA=1 con_sd probar; RC=$?
+verificar "si no se puede escribir, probar devuelve 6 y no acusa a la tarjeta" '[ $RC -eq 6 ] && ! grep -q "CAPACIDAD=FALSA" "$W/salida.txt"'
 
 # --- errores ---
 truncate -s $((2 * 1024**3)) "$W/t2.card"

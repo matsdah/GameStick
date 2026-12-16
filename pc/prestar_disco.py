@@ -161,6 +161,13 @@ def _escribir_disco(disco, desde, datos):
 
 def servir(s, disco, tamano):
     """Atiende un cliente NBD en el socket s hasta que se desconecta."""
+    avisado = set()
+
+    def avisar(accion, desde, largo, e):
+        if accion not in avisado:  # una vez por tipo: si falla todo, no inunda la pantalla
+            avisado.add(accion)
+            print(f"No pude {accion} la SD (posición {desde}, {largo} bytes): {e}", file=sys.stderr, flush=True)
+
     try:
         if not _negociar(s, tamano):
             return
@@ -177,7 +184,8 @@ def servir(s, disco, tamano):
                 else:
                     try:
                         datos = _leer_disco(disco, desde, largo)
-                    except OSError:
+                    except OSError as e:
+                        avisar("leer", desde, largo, e)
                         error = EIO
             elif tipo == CMD_WRITE:
                 carga = _recibir(s, largo)
@@ -186,12 +194,14 @@ def servir(s, disco, tamano):
                 else:
                     try:
                         _escribir_disco(disco, desde, carga)
-                    except OSError:
+                    except OSError as e:
+                        avisar("escribir", desde, largo, e)
                         error = EIO
             elif tipo == CMD_FLUSH:
                 try:
                     os.fsync(disco.fileno())
-                except OSError:
+                except OSError as e:
+                    avisar("vaciar el caché de", 0, 0, e)
                     error = EIO
             else:
                 error = EINVAL

@@ -30,6 +30,7 @@ function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 function Get-MensajeUbuntu([int]$codigo) {
     switch ($codigo) {
         2 { 'Esta SD no tiene el sistema del GameStick (o su instalación quedó a medias). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
+        6 { 'Windows no dejó escribir en la SD (el motivo está arriba, en "No pude escribir..."). La tarjeta no se tocó.' }
         5 { 'La SD es falsificada o está dañada: tiene menos capacidad real de la que dice. No la uses para el GameStick.' }
         3 { 'La SD tiene errores que no se pudieron reparar solos. Usá "Reinstalar GameStick.bat" (tus partidas se respaldan antes).' }
         default { "Falló un paso en Ubuntu (código $codigo). Revisá los mensajes de arriba." }

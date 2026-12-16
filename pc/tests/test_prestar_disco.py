@@ -146,6 +146,50 @@ class TestPrestarDisco(unittest.TestCase):
         self.assertFalse(self.hilo.is_alive())
 
 
+class DiscoQueNoDejaEscribir:
+    def __init__(self):
+        self.pos = 0
+
+    def seek(self, pos):
+        self.pos = pos
+
+    def read(self, n):
+        return bytes(n)
+
+    def write(self, datos):
+        raise PermissionError(13, "Acceso denegado")
+
+    def fileno(self):
+        raise OSError("sin descriptor")
+
+
+class TestErroresDelDisco(unittest.TestCase):
+    def test_primer_error_de_escritura_se_explica_una_vez(self):
+        import contextlib
+        import io
+        servidor, cliente_s = socket.socketpair()
+        cliente_s.settimeout(5)
+        errores = io.StringIO()
+        with contextlib.redirect_stderr(errores):
+            hilo = threading.Thread(target=prestar_disco.servir,
+                                    args=(servidor, DiscoQueNoDejaEscribir(), TAMANO), daemon=True)
+            hilo.start()
+            cliente = ClienteNbd(cliente_s)
+            cliente.go()
+            self.assertNotEqual(cliente.pedido(CMD_WRITE, 4096, 512, bytes(512))[0], 0)
+            self.assertNotEqual(cliente.pedido(CMD_WRITE, 8192, 512, bytes(512))[0], 0)
+            self.assertEqual(cliente.pedido(CMD_READ, 0, 512)[0], 0)
+            cliente.pedido(CMD_DISC)
+            hilo.join(5)
+        cliente_s.close()
+        servidor.close()
+        texto = errores.getvalue()
+        self.assertIn("escribir", texto)
+        self.assertIn("4096", texto)
+        self.assertIn("Acceso denegado", texto)
+        self.assertEqual(texto.count("No pude"), 1)
+
+
 class TestBloquearVolumenes(unittest.TestCase):
     def test_sin_volumenes_no_hace_nada(self):
         self.assertEqual(prestar_disco.bloquear_volumenes([]), [])
