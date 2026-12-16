@@ -1,0 +1,93 @@
+# GameStick sobre CubeGM: diseño
+
+Fecha: 2026-12-16. Reemplaza la parte de la SD del diseño `2026-12-16-gamestick-os-design.md`.
+GStickOS no arranca en la placa real, que es HCSEMI A3101 (ver `docs/variante-hcsemi.md`).
+
+## Qué quiere el usuario y por qué
+
+El stick tiene que seguir siendo enchufar y jugar. El menú tiene que mostrar **solo los juegos de su
+biblioteca**, con sus portadas y nombres, sin los miles de juegos de fábrica.
+Lo aprobó el 2026-12-16 ("Sí, seguimos así"), sabiendo que este menú **no tiene contraseña**.
+
+- Metas:
+  - Una SD con el sistema de fábrica (CubeGM) intacto y en `roms/` únicamente la biblioteca.
+  - Respaldo de las partidas en la PC antes de tocar la SD.
+  - Un único doble clic en "Actualizar GameStick.bat".
+- No metas:
+  - Contraseña o bloqueo, porque CubeGM no los tiene.
+  - Cambiar el sistema (`cubegm/`).
+  - Ocupar el espacio libre más allá de los 16 GB de la imagen.
+- Anti-metas:
+  - Formatear o "arreglar" la tarjeta desde Windows: el MBR está mezclado a propósito.
+  - Perder una partida guardada.
+
+## Enfoques considerados
+
+1. **Generar en la PC y copiar desde Ubuntu, por la SD prestada por NBD (elegido).** Windows no ve la
+   partición, pero Ubuntu sí la monta (`vfat`, offset 32256), y el préstamo NBD ya funciona y tiene pruebas.
+2. Arreglar el MBR para que Windows la vea: se descarta. El cargador podría depender del MBR mezclado, y
+   además Windows ofrecería formatearla.
+3. Usar el "CubeGM Gamelist Builder" de archive.org: herramienta cerrada y desconocida; habría que
+   bajarla y correrla. Se descarta.
+
+## Formato que hay que producir (leído de la imagen de fábrica)
+
+- `roms/<carpeta>/gamelist.xml`: UTF-8 con BOM, CRLF, `<?xml version="1.0"?>`, `<gameList>`, tabulado.
+  Por juego, en este orden: `gameid`, `path` (`./archivo`), `image` (`./images/<nombre>.png`),
+  `video_id`, `class_type`, `game_type`, `timer`, `zh_CN`, `en_US`, `zh_TW`, `ko_KR`, `name`.
+  Los nombres por idioma son `"<id de 5 dígitos>  <nombre>"`. `name` es la clave de búsqueda.
+- `roms/root.dat`: ZIP (deflate) con `fileinfo.001`, `fileinfo.002` y `fileinfo.003`.
+  - Es el índice que lee el menú. Cada archivo es igual a los otros, salvo la cuarta columna:
+    nombre en chino simplificado, chino tradicional y coreano.
+  - Una línea por juego, LF, en el orden de las consolas de fábrica:
+    `<carpeta>/<archivo>\t<id5>  <NOMBRE EN MAYÚSCULAS>\t(lo mismo)\t<id5>  <nombre>\t<clave>\timages/<nombre>.png`.
+- Valores por consola (`video_id` = `class_type`, `game_type`, `timer`), según los gamelist de fábrica:
+
+  | Consolas | `video_id` / `class_type` | `game_type` | `timer` |
+  |---|---|---|---|
+  | nes | 0 | 2 | nes |
+  | gb, gbc, gba | 7 | 0 | su carpeta |
+  | megadrive | 5 | 0 | megadrive |
+  | snes | 6 | 0 | snes |
+  | psx | 9 | 0 | psx |
+  | arcade | 0 | 0 | /sdcard/game/cps |
+  | atari2600 | 15 | 0 | atari2600 |
+  | atari7800 | 17 | 0 | atari7800 |
+  | gamegear, pcengine, ngpc, atarilynx, atari5200 | -12 | 0 | su carpeta |
+- Las partidas están en `cubegm/saves/` y `cubegm/states/`, con el nombre de la ROM: no dependen del `gameid`.
+
+## Diseño
+
+- **Biblioteca:** no cambia (`juegos/<consola>/` y `portadas/<consola>/` en PNG con el mismo nombre).
+  `consolas.json` pasa a la lista de CubeGM, con la carpeta de la SD (`ngp` va a `ngpc` y `lynx` a `atarilynx`)
+  y los valores de la tabla. Consolas nuevas: atari2600 y atari5200. Las que CubeGM no tiene salen de la lista.
+  Una carpeta de la biblioteca de una consola que no existe en CubeGM solo genera aviso si tiene archivos.
+- **Generar (PC):** `.generado/cubegm/` con:
+  - `roms/<carpeta>/gamelist.xml` para **todas** las carpetas de fábrica; las que no tienen juegos quedan vacías.
+  - `roms/<carpeta>/images/*.png`.
+  - `roms/root.dat`.
+  - `juegos.tsv`, con líneas `origen relativo a la biblioteca \t destino relativo a la SD`.
+
+  Los `gameid` van del 1 en adelante, por consola en el orden de fábrica y por nombre dentro de cada una.
+  El nombre es el del archivo. La clave son las letras y números del nombre, en mayúsculas y en minúsculas.
+  En PlayStation, un `.cue` lleva sus `.bin`: van los dos, y el menú apunta al `.cue`.
+- **Actualizar (Ubuntu, por NBD):**
+  1. Monta la FAT32 (`vfat`, `utf8`, offset 32256).
+  2. Si no existe `cubegm/rkgame`, la SD no tiene el sistema: código 2.
+  3. Respalda `cubegm/saves` y `cubegm/states` en `biblioteca/partidas/`, con historial de lo reemplazado.
+  4. En cada carpeta de `roms/` borra lo que no está en `juegos.tsv`, salvo `gamelist.xml` e `images/`.
+  5. Copia solo lo que cambió (tamaño o fecha), reemplaza `images/`, los gamelist y `root.dat`, y desmonta.
+- **Reinstalar:** respalda las partidas si puede leerlas, graba la imagen de fábrica, actualiza y devuelve
+  las partidas a la SD.
+- **Revisar:** informa `TAMANO=`, `CUBEGM=SI` o `NO` y `JUEGOS=<n>` (las líneas de `root.dat`). Solo lee.
+- **Se quita lo de GStickOS:**
+  - lista de RetroArch, configuración y contraseña;
+  - partición ext3;
+  - armar, instalar e inspeccionar la imagen.
+
+  `ajustes.json` ya no pide contraseña.
+
+## Queda para la prueba en el televisor (decisiones del constructor)
+
+- Si `.cue`+`.bin` abre en el PCSX de CubeGM. Si no, el menú apunta al `.bin` (se cambia en un solo lugar).
+- Si el menú respeta las consolas vacías y si muestra portadas de 792×680 (las de fábrica son de 640×480).
