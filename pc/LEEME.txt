@@ -1,0 +1,24 @@
+SD GAMESTICK
+============
+
+Cómo agregar o quitar juegos:
+
+1. Sacá la SD del stick y ponela en la PC. Aparece como la unidad "GAMESTICK".
+2. Poné la ROM en  juegos\<consola>\   (por ejemplo juegos\snes\Super Mario World.sfc).
+3. Poné su portada en  portadas\<consola>\  como PNG con el MISMO nombre
+   (por ejemplo portadas\snes\Super Mario World.png).
+4. En la PC, hacé doble clic en "Actualizar GameStick.bat" (carpeta del proyecto GameStick).
+5. Expulsá la SD con "Expulsar" de Windows y volvé a ponerla en el stick.
+
+Para quitar un juego: borrá la ROM (y su portada) y repetí los pasos 4 y 5.
+
+Carpetas:
+  juegos\     tus ROMs, una carpeta por consola
+  portadas\   portadas PNG, una carpeta por consola
+  bios\       archivos de BIOS
+  config\     mis-ajustes.cfg (opcional): ajustes propios de RetroArch
+  partidas\   partidas guardadas (las escribe el stick; conviene respaldarlas)
+  .sistema\   lo genera el script: NO TOCAR
+
+Si Windows ofrece "formatear" alguna unidad al poner esta SD, decí que NO:
+formatearla borra el sistema del stick.
