@@ -83,6 +83,24 @@ verificar "actualizar por NBD termina bien" 'con_sd actualizar "$W/bib" "$GEN"'
 verificar "el juego nuevo llegó" '[ "$(mirar "$W/t1.card" roms/psx/Spyro.pbp)" = pbp ]'
 verificar "la partida nueva se respaldó en la PC" '[ "$(cat "$W/bib/partidas/saves/PS/Crash.mcr")" = nueva ]'
 
+# --- reinstalar sobre una SD con CubeGM: la partida que solo estaba en la SD no se pierde ---
+mount -t vfat -o loop,offset=32256,utf8 "$W/t1.card" "$W/m"
+echo solo-en-la-sd > "$W/m/cubegm/saves/PS/Crash.mcr"; umount "$W/m"
+prestar "$W/t1.card"
+verificar "reinstalar sobre una SD con el sistema termina bien" 'con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz"'
+verificar "la partida que solo estaba en la SD quedó en la PC" '[ "$(cat "$W/bib/partidas/saves/PS/Crash.mcr")" = solo-en-la-sd ]'
+verificar "y volvió a la SD reinstalada" '[ "$(mirar "$W/t1.card" cubegm/saves/PS/Crash.mcr)" = solo-en-la-sd ]'
+
+# --- reinstalar no borra una SD con el sistema que no se puede leer ---
+cp "$W/t1.card" "$W/t5.card"
+printf '\xff\xff\xff\x7f' | dd of="$W/t5.card" bs=1 seek=$((32256 + 44)) conv=notrunc status=none  # cluster raíz imposible
+ANTES=$(sha256sum < "$W/t5.card")
+prestar "$W/t5.card"
+con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz"; RC=$?
+verificar "SD ilegible: reinstalar devuelve 7 sin borrarla (código $RC)" '[ $RC -eq 7 ] && [ "$(sha256sum < "$W/t5.card")" = "$ANTES" ]'
+prestar "$W/t5.card"
+verificar "con sin-respaldo, reinstalar la graba igual" 'con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz" sin-respaldo && [ "$(mirar "$W/t5.card" cubegm/rkgame)" = ELF ]'
+
 # --- revisar (solo lee) ---
 prestar "$W/t1.card"
 ANTES=$(sha256sum < "$W/t1.card")

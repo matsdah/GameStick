@@ -1,9 +1,11 @@
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -82,6 +84,42 @@ class TestCubeGM(unittest.TestCase):
         self.assertEqual((self.bib / "partidas/states/PS/Crash.st0").read_bytes(), b"estado")
         historial = list((self.bib / "partidas-anteriores").rglob("Crash.mcr"))
         self.assertEqual([p.read_bytes() for p in historial], [b"vieja"])
+
+    def test_partida_cambiada_con_mismo_tamano_y_hora_se_respalda(self):
+        # El stick no tiene reloj: una partida nueva puede tener la misma hora que la copia de la PC.
+        vieja = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"PARTIDA")  # mismo tamaño que b"partida"
+        t = (self.sd / "cubegm/saves/PS/Crash.mcr").stat().st_mtime
+        os.utime(vieja, (t, t))
+        cubegm.respaldar(self.sd, self.bib)
+        self.assertEqual(vieja.read_bytes(), b"partida")
+        self.assertEqual([p.read_bytes() for p in (self.bib / "partidas-anteriores").rglob("Crash.mcr")], [b"PARTIDA"])
+
+    def test_restaurar_compara_contenido(self):
+        pc = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"PARTIDA")
+        t = (self.sd / "cubegm/saves/PS/Crash.mcr").stat().st_mtime
+        os.utime(pc, (t, t))
+        cubegm.restaurar(self.sd, self.bib)
+        self.assertEqual((self.sd / "cubegm/saves/PS/Crash.mcr").read_bytes(), b"PARTIDA")
+
+    def test_sin_espacio_no_borra_nada(self):
+        antes = self.archivos(self.sd)
+        lleno = shutil._ntuple_diskusage(10**9, 10**9, 0)
+        with mock.patch("cubegm.shutil.disk_usage", return_value=lleno):
+            (self.bib / "juegos/psx/Crash.bin").write_bytes(b"x" * 100_000)
+            with self.assertRaises(cubegm.SinEspacio):
+                cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual([a for a in self.archivos(self.sd) if a.startswith("roms/")],
+                         [a for a in antes if a.startswith("roms/")])
+        with mock.patch("cubegm.shutil.disk_usage", return_value=lleno):
+            self.assertEqual(cubegm.main(["sincronizar", str(self.sd), str(self.bib), str(self.gen)]), 8)
+
+    def test_espacio_liberado_por_los_de_fabrica_cuenta(self):
+        (self.sd / "roms/psx/tekken.img").write_bytes(b"f" * 8_000_000)  # lo libera quitar el de fábrica
+        (self.bib / "juegos/psx/Crash.bin").write_bytes(b"x" * 100_000)
+        casi_lleno = shutil._ntuple_diskusage(10**9, 10**9, 50_000)
+        with mock.patch("cubegm.shutil.disk_usage", return_value=casi_lleno):
+            cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual(len((self.sd / "roms/psx/Crash.bin").read_bytes()), 100_000)
 
     def test_restaurar_devuelve_las_partidas(self):
         crear(self.bib, "partidas/saves/PS/Spyro.mcr", b"spyro")

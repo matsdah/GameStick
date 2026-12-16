@@ -5,7 +5,7 @@ Uso:
   cubegm.py sincronizar <sd> <biblioteca> <generado> [--restaurar]
   cubegm.py respaldar <sd> <biblioteca>
   cubegm.py revisar <sd>
-Sale con 2 si la SD no tiene CubeGM (no se escribe nada).
+Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
 
 - Solo escribe en roms/ y, al restaurar, en cubegm/saves y cubegm/states. Nunca en el resto de cubegm/.
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
@@ -13,6 +13,7 @@ Sale con 2 si la SD no tiene CubeGM (no se escribe nada).
 """
 from __future__ import annotations
 
+import filecmp
 import os
 import shutil
 import sys
@@ -22,10 +23,17 @@ from pathlib import Path
 
 CARPETAS_PARTIDAS = ["saves", "states"]
 TOLERANCIA_FECHA = 2  # FAT guarda la hora de modificación con 2 s de precisión
+MARGEN_ESPACIO = 4 * 2**20
 
 
 class NoEsCubeGM(Exception):
     pass
+
+
+class SinEspacio(Exception):
+    def __init__(self, faltan: int):
+        super().__init__(faltan)
+        self.faltan = faltan
 
 
 def es_cubegm(sd: Path) -> bool:
@@ -39,9 +47,15 @@ def iguales(origen: Path, destino: Path) -> bool:
     return a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) <= TOLERANCIA_FECHA
 
 
-def copiar(origen: Path, destino: Path) -> bool:
+def mismo_contenido(origen: Path, destino: Path) -> bool:
+    # Para partidas: tienen tamaño fijo y el stick no tiene reloj, así que la fecha no alcanza.
+    return (destino.is_file() and origen.stat().st_size == destino.stat().st_size
+            and filecmp.cmp(origen, destino, shallow=False))
+
+
+def copiar(origen: Path, destino: Path, por_contenido: bool = False) -> bool:
     """Copia si cambió; conserva la fecha. Sin copystat: FAT no acepta chmod."""
-    if iguales(origen, destino):
+    if (mismo_contenido if por_contenido else iguales)(origen, destino):
         return False
     destino.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(origen, destino)
@@ -63,13 +77,13 @@ def respaldar(sd: Path, biblioteca: Path) -> int:
         for origen in archivos_bajo(raiz):
             relativa = Path(carpeta) / origen.relative_to(raiz)
             destino = biblioteca / "partidas" / relativa
-            if iguales(origen, destino):
+            if mismo_contenido(origen, destino):
                 continue
             if destino.is_file():
                 viejo = historial / relativa
                 viejo.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(destino), str(viejo))
-            copiados += copiar(origen, destino)
+            copiados += copiar(origen, destino, por_contenido=True)
     return copiados
 
 
@@ -79,7 +93,7 @@ def restaurar(sd: Path, biblioteca: Path) -> int:
     for carpeta in CARPETAS_PARTIDAS:
         raiz = biblioteca / "partidas" / carpeta
         for origen in archivos_bajo(raiz):
-            copiados += copiar(origen, sd / "cubegm" / carpeta / origen.relative_to(raiz))
+            copiados += copiar(origen, sd / "cubegm" / carpeta / origen.relative_to(raiz), por_contenido=True)
     return copiados
 
 
@@ -116,13 +130,13 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
 
     queridos = leer_juegos_tsv(generado / "juegos.tsv")
     carpetas = sorted(p.name for p in (generado / "roms").iterdir() if p.is_dir())
+    sobrantes = [p for carpeta in carpetas if (sd / "roms" / carpeta).is_dir()
+                 for p in (sd / "roms" / carpeta).iterdir()
+                 if p.is_file() and p.name != "gamelist.xml" and f"roms/{carpeta}/{p.name}" not in queridos]
+    revisar_espacio(sd, biblioteca, generado, queridos, sobrantes)
     print("Quitando de la SD los juegos que no están en tu biblioteca...")
-    for carpeta in carpetas:
-        en_sd = sd / "roms" / carpeta
-        en_sd.mkdir(parents=True, exist_ok=True)
-        for p in en_sd.iterdir():
-            if p.is_file() and p.name != "gamelist.xml" and f"roms/{carpeta}/{p.name}" not in queridos:
-                p.unlink()
+    for p in sobrantes:
+        p.unlink()
     print("Copiando tus juegos...")
     for destino, origen in sorted(queridos.items()):
         copiar(biblioteca / origen, sd / destino)
@@ -131,6 +145,20 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         espejar(generado / "roms" / carpeta / "images", sd / "roms" / carpeta / "images")
         shutil.copyfile(generado / "roms" / carpeta / "gamelist.xml", sd / "roms" / carpeta / "gamelist.xml")
     shutil.copyfile(generado / "roms" / "root.dat", sd / "roms" / "root.dat")
+
+
+def revisar_espacio(sd: Path, biblioteca: Path, generado: Path, queridos: dict[str, str],
+                    sobrantes: list[Path]) -> None:
+    """Antes de borrar nada: ¿entran los juegos? Cuenta lo que se libera al quitar los de fábrica."""
+    hace_falta = MARGEN_ESPACIO + sum(p.stat().st_size for p in (generado / "roms").rglob("*") if p.is_file())
+    for destino, origen in queridos.items():
+        o, d = biblioteca / origen, sd / destino
+        if not iguales(o, d):
+            hace_falta += o.stat().st_size - (d.stat().st_size if d.is_file() else 0)
+    se_libera = sum(p.stat().st_size for p in sobrantes)
+    libre = shutil.disk_usage(sd).free
+    if hace_falta > libre + se_libera:
+        raise SinEspacio(hace_falta - libre - se_libera)
 
 
 def revisar(sd: Path) -> dict:
@@ -167,6 +195,10 @@ def main(argv: list[str]) -> int:
         else:
             print(f"Comando desconocido: {comando}", file=sys.stderr)
             return 1
+    except SinEspacio as e:
+        print(f"Error: tus juegos no entran en la SD (faltan {e.faltan / 2**30:.1f} GB). "
+              "No se borró nada: sacá algunos juegos de la biblioteca y volvé a intentar.", file=sys.stderr)
+        return 8
     except NoEsCubeGM:
         print("Error: la SD no tiene el sistema de fábrica del stick (falta cubegm/rkgame).", file=sys.stderr)
         return 2

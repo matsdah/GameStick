@@ -7,12 +7,13 @@
 # (Windows no ve particiones) y la FAT32 empieza en el byte 32256. Ubuntu la monta con ese offset.
 #
 # Uso: con_sd.sh <puerto> actualizar <biblioteca> <generado>
-#      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen de fábrica[.gz]>
+#      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen de fábrica[.gz]> [sin-respaldo]
 #      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO=, CUBEGM= y JUEGOS=)
 #      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
 #      con_sd.sh <puerto> grabar <imagen[.gz]> (BORRA la SD: graba la imagen y la verifica)
 # Devuelve el código de la acción (2: la SD no tiene el sistema, 3: no se pudo abrir la SD,
-# 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD).
+# 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD,
+# 7: reinstalar no pudo leer las partidas de la SD y no la borró, 8: los juegos no entran en la SD).
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -113,12 +114,20 @@ case "$ACCION" in
         desmontar_sd
         ;;
     reinstalar)
-        # Primero las partidas que tenga la SD (si se puede leer), después la fábrica y la biblioteca.
-        if montar_sd ro 2>/dev/null; then
-            python3 "$CUBEGM_PY" respaldar "$PUNTO" "$1" || rc=$?
+        # Primero las partidas que tenga la SD, después la fábrica y la biblioteca. Si la SD tiene el
+        # sistema pero no se pueden leer sus partidas, no se borra (salvo que se pida sin-respaldo).
+        m=0; montar_sd ro 2>/dev/null || m=$?
+        if [ $m -eq 0 ]; then
+            python3 "$CUBEGM_PY" respaldar "$PUNTO" "$1" || m=3
             desmontar_sd
-        else
+        fi
+        if [ $m -eq 2 ]; then
             echo "La SD no tiene el sistema del stick: no hay partidas para respaldar."
+        elif [ $m -ne 0 ] && [ "${4:-}" = sin-respaldo ]; then
+            echo "No pude leer las partidas de la SD: se pierden las que estén solo en la SD (las de la PC vuelven)."
+        elif [ $m -ne 0 ]; then
+            echo "Error: la SD tiene el sistema pero no pude leer sus partidas para respaldarlas. No la borré." >&2
+            rc=7
         fi
         [ $rc -eq 0 ] && { grabar_imagen "$3" || rc=$?; }
         [ $rc -eq 0 ] && { montar_sd || rc=$?; }

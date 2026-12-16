@@ -35,6 +35,15 @@ Test-Caso 'Actualizar manda actualizar con biblioteca y generado' {
 Test-Caso 'Reinstalar manda reinstalar con la imagen de fábrica' {
     (Get-AccionUbuntu 'Reinstalar' '/b' '/g' '/f.img.gz') -join '|' -ceq 'reinstalar|/b|/g|/f.img.gz'
 }
+Test-Caso 'Reinstalar -SinRespaldo lo pide a Ubuntu' {
+    $SinRespaldo = $true
+    (Get-AccionUbuntu 'Reinstalar' '/b' '/g' '/f.img.gz') -join '|' -ceq 'reinstalar|/b|/g|/f.img.gz|sin-respaldo'
+}
+Test-Caso 'código 7 explica que no se borró y cómo seguir' {
+    $m = Get-MensajeUbuntu 7
+    ($m -like '*no se borró*') -and ($m -like '*-SinRespaldo*')
+}
+Test-Caso 'código 8 explica que falta espacio' { (Get-MensajeUbuntu 8) -like '*espacio*' }
 Test-Caso 'lo generado es la carpeta de CubeGM' {
     (Get-RutaGenerado 'C:\GameStick\biblioteca') -eq 'C:\GameStick\.generado\cubegm'
 }

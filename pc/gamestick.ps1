@@ -6,6 +6,7 @@ GameStick: actualiza o reinstala la SD del stick (sistema de fábrica CubeGM) de
   -Modo Probar       BORRA la SD y mide su capacidad real (detecta tarjetas falsificadas)
   -Modo Fabrica      BORRA la SD y graba el sistema de fábrica del stick (CubeGM, placa HCSEMI)
   -Simular           solo genera y muestra qué disco usaría; no toca la SD
+  -SinRespaldo       (con Reinstalar) reinstala aunque no se puedan leer las partidas de la SD
 
 Windows no puede pasarle el lector de tarjetas a Ubuntu (ni con wsl --mount ni con usbipd),
 así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py).
@@ -13,6 +14,7 @@ así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py
 param(
     [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Probar', 'Fabrica')][string]$Modo = 'Actualizar',
     [switch]$Simular,
+    [switch]$SinRespaldo,
     [switch]$Elevado
 )
 
@@ -29,6 +31,8 @@ function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 
 function Get-MensajeUbuntu([int]$codigo) {
     switch ($codigo) {
+        7 { 'No se borró la SD: tiene el sistema del stick, pero no pude leer sus partidas para respaldarlas. Si igual querés reinstalar (se pierden las partidas que estén solo en la SD; las que ya están en la PC vuelven), corré: "Reinstalar GameStick.bat" -SinRespaldo' }
+        8 { 'Tus juegos no entran en la SD: falta espacio (el detalle está arriba). No se borró nada: sacá algunos juegos de la biblioteca y volvé a intentar.' }
         2 { 'Esta SD no tiene el sistema de fábrica del stick (CubeGM). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
         6 { 'Windows no dejó escribir en la SD (el motivo está arriba, en "No pude escribir..."). La tarjeta no se tocó. Si dice "Acceso denegado", revisá que python.exe esté permitido en el Acceso controlado a carpetas de Seguridad de Windows.' }
         5 { 'La SD es falsificada o está dañada: tiene menos capacidad real de la que dice. No la uses para el GameStick.' }
@@ -40,7 +44,11 @@ function Get-MensajeUbuntu([int]$codigo) {
 function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl, [string]$fabricaWsl) {
     # Argumentos para imagen/con_sd.sh después del puerto.
     switch ($modo) {
-        'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $fabricaWsl) }
+        'Reinstalar' {
+            $accion = @('reinstalar', $bibWsl, $genWsl, $fabricaWsl)
+            if ($SinRespaldo) { $accion += 'sin-respaldo' }
+            return $accion
+        }
         'Revisar' { return @('revisar') }
         'Probar' { return @('probar') }
         'Fabrica' { return @('grabar', $fabricaWsl) }
@@ -107,6 +115,7 @@ function Invoke-GameStick {
         if (-not (Test-Administrador)) {
             Write-Host 'Hace falta permiso de administrador: se abre otra ventana para seguir.'
             $argumentos = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Modo $Modo -Elevado"
+            if ($SinRespaldo) { $argumentos += ' -SinRespaldo' }
             Start-Process powershell.exe -Verb RunAs -ArgumentList $argumentos
             return 0
         }
