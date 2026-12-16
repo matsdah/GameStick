@@ -36,6 +36,9 @@ Test-Caso 'Revisar solo lee' { (Get-AccionUbuntu 'Revisar' '/b' '/g') -join '|' 
 Test-Caso 'ya no usa wsl --mount (no anda con lectores de tarjetas)' {
     -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern 'wsl.exe --mount' -SimpleMatch -Quiet)
 }
+Test-Caso 'no pone la SD fuera de línea (Windows no lo permite en extraíbles)' {
+    -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern '-IsOffline $true' -SimpleMatch -Quiet)
+}
 
 Write-Host "FALLAS: $fallas"
 exit $fallas

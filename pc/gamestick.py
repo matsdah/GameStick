@@ -68,9 +68,15 @@ def escanear_juegos(sd: Path, consolas: dict[str, Consola]) -> tuple[list[Juego]
         if consola is None:
             avisos.append(f"Carpeta de consola desconocida, se ignora: juegos/{carpeta.name}")
             continue
-        for archivo in sorted(p for p in carpeta.iterdir() if p.is_file()):
+        archivos = sorted(p for p in carpeta.iterdir() if p.is_file())
+        hay_cue = any(a.suffix.lower() == ".cue" for a in archivos)
+        for archivo in archivos:
             if archivo.suffix.lower() in consola.extensiones:
                 juegos.append(Juego(consola=consola, archivo=archivo, etiqueta=archivo.stem))
+            elif archivo.suffix.lower() == ".bin" and ".cue" in consola.extensiones:
+                if not hay_cue:  # los .bin son las pistas que el .cue nombra
+                    avisos.append(f"Falta el .cue de juegos/{carpeta.name}/{archivo.name}: "
+                                  "el juego se abre desde un .cue con el mismo nombre")
             else:
                 avisos.append(f"Archivo con extensión no válida para {consola.nombre}, se ignora: "
                               f"juegos/{carpeta.name}/{archivo.name}")

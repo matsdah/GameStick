@@ -16,6 +16,7 @@ CONSOLAS_JSON = {
     "consolas": {
         "snes": {"nombre": "Super Nintendo", "core": "snes9x_libretro.so", "extensiones": [".sfc", ".smc", ".zip"]},
         "gb": {"nombre": "Game Boy", "core": "gambatte_libretro.so", "extensiones": [".gb", ".zip"]},
+        "psx": {"nombre": "PlayStation", "core": "mednafen_psx_libretro.so", "extensiones": [".cue", ".chd"]},
     },
 }
 
@@ -53,6 +54,19 @@ class TestLista(ConSD):
         juegos, avisos = gamestick.escanear_juegos(self.sd, self.consolas)
         self.assertEqual([j.etiqueta for j in juegos], ["A"])
         self.assertTrue(any("notas.txt" in a for a in avisos), avisos)
+
+    def test_bin_de_un_cue_no_es_juego_ni_aviso(self):
+        crear(self.sd, "juegos/psx/Crash Bandicoot Collection.cue")
+        crear(self.sd, "juegos/psx/Crash Bandicoot Collection.bin")
+        juegos, avisos = gamestick.escanear_juegos(self.sd, self.consolas)
+        self.assertEqual([j.etiqueta for j in juegos], ["Crash Bandicoot Collection"])
+        self.assertEqual(avisos, [])
+
+    def test_bin_sin_cue_avisa_que_falta_el_cue(self):
+        crear(self.sd, "juegos/psx/Spyro.bin")
+        juegos, avisos = gamestick.escanear_juegos(self.sd, self.consolas)
+        self.assertEqual(juegos, [])
+        self.assertTrue(any("Spyro.bin" in a and ".cue" in a for a in avisos), avisos)
 
     def test_carpeta_de_consola_desconocida_avisa(self):
         crear(self.sd, "juegos/xyz/a.bin")

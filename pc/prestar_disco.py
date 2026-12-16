@@ -4,8 +4,10 @@ Windows no puede pasarle el lector de tarjetas a WSL, así que este programa abr
 desde Windows y atiende los pedidos de lectura y escritura que hace nbd-client en Ubuntu.
 La conexión es saliente: se conecta a 127.0.0.1:<puerto>, donde Ubuntu escucha.
 
-Uso: py prestar_disco.py <ruta> --puerto P [--tamano BYTES] [--espera SEGUNDOS]
+Uso: py prestar_disco.py <ruta> --puerto P [--tamano BYTES] [--espera SEGUNDOS] [--bloquear VOLUMEN ...]
      <ruta> es \\\\.\\PhysicalDriveN (como administrador) o un archivo .img.
+     --bloquear: unidades de Windows de esa SD (\\\\?\\Volume{...}); se bloquean y desmontan
+     mientras dura el préstamo, porque Windows no deja escribir sobre una unidad montada.
 """
 import argparse
 import os
@@ -27,6 +29,60 @@ TX_HAS_FLAGS, TX_SEND_FLUSH = 1, 4
 CMD_READ, CMD_WRITE, CMD_DISC, CMD_FLUSH = 0, 1, 2, 3
 EIO, EINVAL, ENOSPC = 5, 22, 28
 TX_FLAGS = TX_HAS_FLAGS | TX_SEND_FLUSH
+
+
+class NoSePudoBloquear(Exception):
+    """Windows no soltó una unidad de la SD."""
+
+
+def bloquear_volumenes(rutas, intentos=20):
+    """Bloquea y desmonta cada unidad; devuelve los manejadores (cerrarlos las suelta)."""
+    if not rutas:
+        return []
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    k32.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                    wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                    wintypes.LPVOID]
+    invalido = wintypes.HANDLE(-1).value
+    LOCK, DISMOUNT = 0x00090018, 0x00090020
+
+    def control(h, codigo):
+        n = wintypes.DWORD(0)
+        return bool(k32.DeviceIoControl(h, codigo, None, 0, None, 0, ctypes.byref(n), None))
+
+    manejadores = []
+    try:
+        for ruta in rutas:
+            h = k32.CreateFileW(ruta.rstrip("\\"), 0xC0000000, 0x3, None, 3, 0, None)
+            if h in (None, invalido):
+                raise NoSePudoBloquear(f"No pude abrir la unidad {ruta} de la SD (error {ctypes.get_last_error()}).")
+            manejadores.append(h)
+            for _ in range(intentos):
+                if control(h, LOCK):
+                    break
+                time.sleep(0.5)
+            else:
+                control(h, DISMOUNT)  # forzar: Windows suelta los archivos abiertos de la SD
+                if not control(h, LOCK):
+                    raise NoSePudoBloquear(f"No pude soltar la unidad {ruta}: cerrá las ventanas que usen la SD.")
+            control(h, DISMOUNT)
+        return manejadores
+    except BaseException:
+        for h in manejadores:
+            k32.CloseHandle(h)
+        raise
+
+
+def soltar_volumenes(manejadores):
+    if manejadores:
+        import ctypes
+        for h in manejadores:
+            ctypes.windll.kernel32.CloseHandle(h)
 
 
 class Cerrado(Exception):
@@ -164,23 +220,36 @@ def conectar(puerto, espera):
             time.sleep(0.5)
 
 
-def main(argv=None):
+def argumentos(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("ruta")
     p.add_argument("--puerto", type=int, required=True)
     p.add_argument("--tamano", type=int, help="tamaño en bytes (obligatorio para un disco)")
     p.add_argument("--espera", type=float, default=120)
-    a = p.parse_args(argv)
+    p.add_argument("--bloquear", action="append", default=[], help="unidad de Windows a soltar")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    a = argumentos(argv)
     tamano = a.tamano if a.tamano else os.path.getsize(a.ruta)
-    with open(a.ruta, "r+b", buffering=0) as disco:
-        try:
-            s = conectar(a.puerto, a.espera)
-        except OSError:
-            print("No pude conectarme con Ubuntu para prestarle la SD.", file=sys.stderr)
-            return 1
-        with s:
-            servir(s, disco, tamano)
-    return 0
+    try:
+        manejadores = bloquear_volumenes(a.bloquear)
+    except NoSePudoBloquear as e:
+        print(e, file=sys.stderr)
+        return 2
+    try:
+        with open(a.ruta, "r+b", buffering=0) as disco:
+            try:
+                s = conectar(a.puerto, a.espera)
+            except OSError:
+                print("No pude conectarme con Ubuntu para prestarle la SD.", file=sys.stderr)
+                return 1
+            with s:
+                servir(s, disco, tamano)
+        return 0
+    finally:
+        soltar_volumenes(manejadores)
 
 
 if __name__ == "__main__":

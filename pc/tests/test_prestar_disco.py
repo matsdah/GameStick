@@ -146,5 +146,20 @@ class TestPrestarDisco(unittest.TestCase):
         self.assertFalse(self.hilo.is_alive())
 
 
+class TestBloquearVolumenes(unittest.TestCase):
+    def test_sin_volumenes_no_hace_nada(self):
+        self.assertEqual(prestar_disco.bloquear_volumenes([]), [])
+
+    @unittest.skipUnless(sys.platform == "win32", "solo Windows")
+    def test_volumen_inexistente_da_error_claro(self):
+        with self.assertRaises(prestar_disco.NoSePudoBloquear) as e:
+            prestar_disco.bloquear_volumenes([r"\\?\Volume{00000000-0000-0000-0000-000000000000}"])
+        self.assertIn("No pude", str(e.exception))
+
+    def test_cli_acepta_varios_volumenes(self):
+        a = prestar_disco.argumentos(["disco", "--puerto", "1", "--bloquear", "A", "--bloquear", "B"])
+        self.assertEqual(a.bloquear, ["A", "B"])
+
+
 if __name__ == "__main__":
     unittest.main()

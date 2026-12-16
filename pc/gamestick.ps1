@@ -72,7 +72,6 @@ function Get-DescripcionVolumenes($disco) {
 
 function Invoke-GameStick {
     $disco = $null
-    $fueraDeWindows = $false
     $prestamo = $null
     try {
         Set-Location $Raiz
@@ -132,10 +131,12 @@ function Invoke-GameStick {
         }
 
         Write-Paso 'Prestándole la SD a Ubuntu'
-        # Fuera de línea, Windows suelta la SD y deja escribirla entera (si no, bloquea sus unidades).
-        $fueraDeWindows = $true
-        Set-Disk -Number $disco.Number -IsOffline $true
-        $argPrestamo = "-u `"$Raiz\pc\prestar_disco.py`" \\.\PhysicalDrive$($disco.Number) --puerto $Puerto --tamano $($disco.Size) --espera 120"
+        # Windows no deja escribir sobre una unidad montada (y una SD extraíble no se puede poner fuera
+        # de línea): el préstamo bloquea y desmonta las unidades de la SD mientras dura.
+        $volumenes = @(Get-Partition -DiskNumber $disco.Number -ErrorAction SilentlyContinue |
+            Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.Path } | ForEach-Object { $_.Path.TrimEnd('\') })
+        $bloquear = ($volumenes | ForEach-Object { "--bloquear `"$_`"" }) -join ' '
+        $argPrestamo = "-u `"$Raiz\pc\prestar_disco.py`" \\.\PhysicalDrive$($disco.Number) --puerto $Puerto --tamano $($disco.Size) --espera 120 $bloquear"
         $python = "$(& py -3 -c 'import sys; print(sys.executable)')".Trim()   # directo: cortar a py.exe no corta a Python
         $prestamo = Start-Process $python -ArgumentList $argPrestamo -PassThru -NoNewWindow
         $null = $prestamo.Handle   # sin esto PowerShell 5.1 pierde el código de salida
@@ -150,8 +151,6 @@ function Invoke-GameStick {
         if (-not $prestamo.WaitForExit(30000)) { throw 'Ubuntu terminó, pero la SD no se liberó. Reiniciá la PC antes de sacarla.' }
         if ($prestamo.ExitCode -ne 0) { throw "El préstamo de la SD terminó con error ($($prestamo.ExitCode))." }
         $prestamo = $null
-        Set-Disk -Number $disco.Number -IsOffline $false
-        $fueraDeWindows = $false
         if ($Modo -eq 'Revisar') {
             Write-Host "`nListo: la SD se leyó bien desde Ubuntu. No se escribió nada." -ForegroundColor Green
             return 0
@@ -165,7 +164,6 @@ function Invoke-GameStick {
     }
     finally {
         if ($prestamo -and -not $prestamo.HasExited) { Stop-Process -Id $prestamo.Id -Force -ErrorAction SilentlyContinue }
-        if ($fueraDeWindows -and $disco) { Set-Disk -Number $disco.Number -IsOffline $false -ErrorAction SilentlyContinue }
         if ($Elevado) { Read-Host "`nPresioná Enter para cerrar" | Out-Null }
     }
 }
