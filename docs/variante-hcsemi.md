@@ -38,5 +38,25 @@ Según el listado de archivos de la copia de 16 GB:
     gb, gba, gbc, genesis, mame, megadrive, nes, nesh, ngpc, pcengine, psx, sfc y snes.
   - Ejemplo en `roms\psx\`: `tekken.img`, `images\tekken.png` y un `.pbp`.
 
-Pendiente: el formato exacto de `gamelist.xml`; si el menú tiene contraseña o explorador de archivos;
-si el sistema funciona en una FAT32 nueva que ocupe toda la tarjeta.
+## Probado en el televisor (2026-12-16)
+
+La imagen de 16 GB grabada con `-Modo Fabrica` arranca en la placa M8-4LAYOUT-V1.1: aparecen las consolas y los juegos.
+
+## Detalles leídos de la imagen (idéntica a la SD)
+
+- El primer sector (MBR) está **mezclado a propósito** (patrón `ef be ad de`): Windows ve el disco pero
+  ninguna partición, y no muestra la unidad. La FAT32 empieza igual en el sector 63 (byte 32256), y el
+  cargador del stick la encuentra ahí. **No** hay que "arreglar" ni formatear la tarjeta desde Windows.
+  Desde Ubuntu se monta con `mount -o loop,offset=32256` (o el disco NBD con el mismo offset).
+- `roms/<consola>/gamelist.xml`: un `<game>` por juego, con:
+  - `gameid`;
+  - `path`, por ejemplo `./tekken.img`;
+  - `image`, por ejemplo `./images/tekken.png`;
+  - `video_id`, `class_type` y `game_type`;
+  - `timer`, con el nombre de la consola, por ejemplo `psx`;
+  - los nombres por idioma `zh_CN`, `en_US`, `zh_TW` y `ko_KR`;
+  - `name`, que es la clave de búsqueda.
+- `cubegm/cores/filelist.xml` fuerza un emulador para un archivo puntual (`<file name="roms/..." core="libemu_....so" />`).
+- PlayStation usa un PCSX integrado en `cubegm/rkgame`. En `roms/psx` hay `.pbp`, `.img` e `.iso`,
+  y ningún `.cue`.
+- `cubegm/setting.xml` solo tiene idioma, volumen, FPS y sonidos: **no hay contraseña ni bloqueo**.
