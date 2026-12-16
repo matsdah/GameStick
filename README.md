@@ -28,7 +28,8 @@ Doble clic en `Reinstalar GameStick.bat`: graba el sistema (borra la SD, pide es
 ## Desarrollo
 
 - Tests de la PC: `py -m unittest discover -s pc/tests` y `powershell -File pc\tests\test_gamestick_ps1.ps1`
-- Tests de imagen y SD (Ubuntu, como root): `imagen/test_armar.sh`, `imagen/test_sd.sh`
+- Tests de imagen y SD (Ubuntu, como root): `imagen/test_armar.sh`, `imagen/test_sd.sh`, `imagen/test_con_sd.sh`
+- La SD llega a Ubuntu prestada por Windows (NBD), porque WSL no puede usar el lector de tarjetas: ver [docs/gstickos-internals.md](docs/gstickos-internals.md).
 - Diseño: [docs/superpowers/specs/2026-12-16-gamestick-os-design.md](docs/superpowers/specs/2026-12-16-gamestick-os-design.md)
 - Plan: [docs/superpowers/plans/2026-12-16-gamestick-os.md](docs/superpowers/plans/2026-12-16-gamestick-os.md)
 - Cómo es GStickOS por dentro: [docs/gstickos-internals.md](docs/gstickos-internals.md)

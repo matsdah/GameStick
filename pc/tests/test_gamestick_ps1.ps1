@@ -26,6 +26,16 @@ Test-Caso 'código 3 de Ubuntu se explica' {
     (Get-MensajeUbuntu 3) -like '*errores*'
 }
 Test-Caso 'ajustes fuera de OneDrive' { $Ajustes -eq 'C:\GameStick\ajustes.json' }
+Test-Caso 'Actualizar manda actualizar con biblioteca y generado' {
+    (Get-AccionUbuntu 'Actualizar' '/b' '/g') -join '|' -ceq 'actualizar|/b|/g'
+}
+Test-Caso 'Reinstalar manda reinstalar con la imagen' {
+    (Get-AccionUbuntu 'Reinstalar' '/b' '/g') -join '|' -ceq 'reinstalar|/b|/g|/root/gs/gamestick.img'
+}
+Test-Caso 'Revisar solo lee' { (Get-AccionUbuntu 'Revisar' '/b' '/g') -join '|' -ceq 'revisar' }
+Test-Caso 'ya no usa wsl --mount (no anda con lectores de tarjetas)' {
+    -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern 'wsl.exe --mount' -SimpleMatch -Quiet)
+}
 
 Write-Host "FALLAS: $fallas"
 exit $fallas

@@ -2,10 +2,14 @@
 GameStick: actualiza o reinstala la SD del stick desde la biblioteca de la PC.
   -Modo Actualizar   copia juegos/portadas/ajustes a la SD y respalda partidas en la PC
   -Modo Reinstalar   respalda partidas, graba el sistema en la SD (borra todo) y restaura todo
+  -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño y si tiene el sistema
   -Simular           solo genera y muestra qué disco usaría; no toca la SD
+
+Windows no puede pasarle el lector de tarjetas a Ubuntu (ni con wsl --mount ni con usbipd),
+así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py).
 #>
 param(
-    [ValidateSet('Actualizar', 'Reinstalar')][string]$Modo = 'Actualizar',
+    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar')][string]$Modo = 'Actualizar',
     [switch]$Simular,
     [switch]$Elevado
 )
@@ -18,6 +22,7 @@ $Distro = 'Ubuntu'
 $Ajustes = 'C:\GameStick\ajustes.json'
 $ImagenWin = 'C:\GameStick\imagen\gamestick.img'
 $ImagenWsl = '/root/gs/gamestick.img'
+$Puerto = 10811
 
 function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 
@@ -26,6 +31,15 @@ function Get-MensajeUbuntu([int]$codigo) {
         2 { 'Esta SD no tiene el sistema del GameStick (o su instalación quedó a medias). Si se formateó o es nueva, usá "Reinstalar GameStick.bat".' }
         3 { 'La SD tiene errores que no se pudieron reparar solos. Usá "Reinstalar GameStick.bat" (tus partidas se respaldan antes).' }
         default { "Falló un paso en Ubuntu (código $codigo). Revisá los mensajes de arriba." }
+    }
+}
+
+function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl) {
+    # Argumentos para imagen/con_sd.sh después del puerto.
+    switch ($modo) {
+        'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $ImagenWsl) }
+        'Revisar' { return @('revisar') }
+        default { return @('actualizar', $bibWsl, $genWsl) }
     }
 }
 
@@ -58,8 +72,8 @@ function Get-DescripcionVolumenes($disco) {
 
 function Invoke-GameStick {
     $disco = $null
-    $conectado = $false
-    $ruta = $null
+    $fueraDeWindows = $false
+    $prestamo = $null
     try {
         Set-Location $Raiz
 
@@ -107,43 +121,42 @@ function Invoke-GameStick {
         $genWsl = ConvertTo-RutaWsl $generado
         $scripts = ConvertTo-RutaWsl "$Raiz\imagen"
 
-        Write-Paso 'Conectando la SD a Ubuntu'
-        $ruta = "\\.\PHYSICALDRIVE$($disco.Number)"
-        & wsl.exe --unmount $ruta 2>&1 | Out-Null   # por si quedó conectada de una vez anterior
-        $conectado = $true
-        & wsl.exe --mount $ruta --bare | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'Windows no pudo pasarle la SD a Ubuntu. Cerrá las ventanas del Explorador y volvé a intentar.' }
-        Start-Sleep -Seconds 2
-        $candidatos = @(& wsl.exe -d $Distro -u root -e lsblk -b -d -n -o NAME,SIZE |
-            ForEach-Object { $c = -split $_; if ($c.Count -eq 2 -and [int64]$c[1] -eq $disco.Size) { "/dev/$($c[0])" } })
-        if ($candidatos.Count -ne 1) { throw "No pude identificar la SD dentro de Ubuntu ($($candidatos.Count) candidatos)." }
-        $dispositivo = $candidatos[0]
-        Write-Host "La SD es $dispositivo en Ubuntu."
-
         if ($Modo -eq 'Reinstalar') {
-            Write-Paso 'Respaldando las partidas que haya en la SD'
-            Invoke-Wsl bash "$scripts/respaldar.sh" $dispositivo $bibWsl
-            Write-Paso 'Grabando el sistema (unos minutos)'
             & wsl.exe -d $Distro -u root -e test -f $ImagenWsl | Out-Host
             if ($LASTEXITCODE -ne 0) {
                 if (-not (Test-Path $ImagenWin)) { throw "Falta la imagen $ImagenWin." }
+                Write-Paso 'Preparando la imagen del sistema'
                 Invoke-Wsl mkdir -p /root/gs
                 Invoke-Wsl cp (ConvertTo-RutaWsl $ImagenWin) $ImagenWsl
             }
-            Invoke-Wsl bash "$scripts/instalar.sh" $dispositivo $ImagenWsl
-            Write-Paso 'Copiando la biblioteca y restaurando partidas'
-            Invoke-Wsl bash "$scripts/sincronizar.sh" $dispositivo $bibWsl $genWsl --restaurar
-        } else {
-            Write-Paso 'Copiando la biblioteca a la SD'
-            Invoke-Wsl bash "$scripts/sincronizar.sh" $dispositivo $bibWsl $genWsl
         }
 
-        Write-Paso 'Desconectando la SD de Ubuntu'
-        & wsl.exe --unmount $ruta | Out-Host
-        $desconectado = ($LASTEXITCODE -eq 0)
-        $conectado = $false
-        if (-not $desconectado) { throw 'Se copió todo, pero no pude desconectar la SD de Ubuntu. Reiniciá la PC antes de sacarla.' }
-        Write-Host "`nListo. Ya podés sacar la SD y ponerla en el stick." -ForegroundColor Green
+        Write-Paso 'Prestándole la SD a Ubuntu'
+        # Fuera de línea, Windows suelta la SD y deja escribirla entera (si no, bloquea sus unidades).
+        $fueraDeWindows = $true
+        Set-Disk -Number $disco.Number -IsOffline $true
+        $argPrestamo = "-u `"$Raiz\pc\prestar_disco.py`" \\.\PhysicalDrive$($disco.Number) --puerto $Puerto --tamano $($disco.Size) --espera 120"
+        $python = "$(& py -3 -c 'import sys; print(sys.executable)')".Trim()   # directo: cortar a py.exe no corta a Python
+        $prestamo = Start-Process $python -ArgumentList $argPrestamo -PassThru -NoNewWindow
+        $null = $prestamo.Handle   # sin esto PowerShell 5.1 pierde el código de salida
+
+        switch ($Modo) {
+            'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema y copiando la biblioteca (unos minutos)' }
+            'Revisar' { Write-Paso 'Leyendo la SD desde Ubuntu' }
+            default { Write-Paso 'Copiando la biblioteca a la SD' }
+        }
+        Invoke-Wsl bash "$scripts/con_sd.sh" $Puerto @(Get-AccionUbuntu $Modo $bibWsl $genWsl)
+
+        if (-not $prestamo.WaitForExit(30000)) { throw 'Ubuntu terminó, pero la SD no se liberó. Reiniciá la PC antes de sacarla.' }
+        if ($prestamo.ExitCode -ne 0) { throw "El préstamo de la SD terminó con error ($($prestamo.ExitCode))." }
+        $prestamo = $null
+        Set-Disk -Number $disco.Number -IsOffline $false
+        $fueraDeWindows = $false
+        if ($Modo -eq 'Revisar') {
+            Write-Host "`nListo: la SD se leyó bien desde Ubuntu. No se escribió nada." -ForegroundColor Green
+            return 0
+        }
+        Write-Host "`nListo. Ya podés sacar la SD y ponerla en el stick (si Windows ofrece formatearla, tocá Cancelar)." -ForegroundColor Green
         return 0
     }
     catch {
@@ -151,7 +164,8 @@ function Invoke-GameStick {
         return 1
     }
     finally {
-        if ($conectado -and $ruta) { & wsl.exe --unmount $ruta 2>&1 | Out-Null }
+        if ($prestamo -and -not $prestamo.HasExited) { Stop-Process -Id $prestamo.Id -Force -ErrorAction SilentlyContinue }
+        if ($fueraDeWindows -and $disco) { Set-Disk -Number $disco.Number -IsOffline $false -ErrorAction SilentlyContinue }
         if ($Elevado) { Read-Host "`nPresioná Enter para cerrar" | Out-Null }
     }
 }

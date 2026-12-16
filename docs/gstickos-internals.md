@@ -44,4 +44,15 @@ HOME=/root USER=root /mnt/extended/retroarch_angle -c /root/.config/retroarch/re
 
 ## Prueba de hardware
 
-Pendiente (Task 2).
+Lector: Genesys Logic USB3.0 Card Reader (05e3:0749) en el hub UGreen; la SD reporta 52.428.800.000 bytes.
+
+- `wsl --mount \\.\PHYSICALDRIVE1 --bare` no sirve: se cuelga y termina en
+  `Wsl/Service/AttachDisk/MountDisk/HCS/0x8007000f` (Hyper-V no pasa medios extraíbles).
+- usbipd-win 5.3.0 (`usbipd bind --busid 3-3`, `attach --wsl`): el lector llega a Ubuntu, pero las dos
+  ranuras responden `Sense Key 0xb, ASC 0x30` y quedan en 0 bytes; no cambia con `sg_start`,
+  reinsertar la tarjeta ni el quirk `u,m` de usb-storage. El lector queda "Shared" (inofensivo).
+- Lo que sí anda: Windows abre `\\.\PhysicalDriveN` (disco fuera de línea) y lo presta por NBD
+  (`pc/prestar_disco.py`, conexión saliente a 127.0.0.1:10811, que WSL reenvía); en Ubuntu
+  `socat` une ese puerto con un socket local y `nbd-client -unix` crea `/dev/nbd0`
+  (`imagen/con_sd.sh`).
+- Prueba de capacidad (Windows, archivos de 1 GiB): 12,9 GB escritos sin errores antes de cortarla.
