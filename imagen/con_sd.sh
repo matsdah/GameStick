@@ -3,17 +3,22 @@
 # Windows no puede pasarle el lector de tarjetas a Ubuntu: en cambio, Windows abre la SD y
 # se conecta a 127.0.0.1:<puerto>, donde este script escucha; Ubuntu la ve como /dev/nbd0.
 #
+# La SD tiene el sistema de fábrica del stick (CubeGM): el primer sector está mezclado a propósito
+# (Windows no ve particiones) y la FAT32 empieza en el byte 32256. Ubuntu la monta con ese offset.
+#
 # Uso: con_sd.sh <puerto> actualizar <biblioteca> <generado>
-#      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen>
-#      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO= y ETIQUETA=)
+#      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen de fábrica[.gz]>
+#      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO=, CUBEGM= y JUEGOS=)
 #      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
 #      con_sd.sh <puerto> grabar <imagen[.gz]> (BORRA la SD: graba la imagen y la verifica)
-# Devuelve el código de la acción (2: la SD no tiene el sistema, 3: errores en la SD,
+# Devuelve el código de la acción (2: la SD no tiene el sistema, 3: no se pudo abrir la SD,
 # 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD).
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
-source "$AQUI/comun.sh"
+CUBEGM_PY="$AQUI/../pc/cubegm.py"
+OFFSET_FAT=32256
+PUNTO=/run/gamestick-sd
 
 PUERTO="$1"; ACCION="$2"; shift 2
 NBD=/dev/nbd0
@@ -21,7 +26,49 @@ SOCK=/run/gamestick-nbd.sock
 ESPERA=${GS_ESPERA_NBD:-120}
 SOCAT=""
 
+tiene_fat() {  # ¿hay una FAT32 donde CubeGM la pone?
+    [ "$(blkid -p -O "$OFFSET_FAT" -s TYPE -o value "$NBD" 2>/dev/null)" = vfat ]
+}
+montar_sd() {  # [ro]: monta la FAT32 de la SD en $PUNTO (2: no hay FAT, 3: no se pudo montar)
+    local modo=rw; [ "${1:-}" = ro ] && modo=ro
+    tiene_fat || return 2
+    mkdir -p "$PUNTO"
+    mount -t vfat -o "$modo,loop,offset=$OFFSET_FAT,utf8" "$NBD" "$PUNTO" || {
+        echo "Error: no pude abrir la tarjeta (sistema de archivos dañado)." >&2; return 3; }
+}
+desmontar_sd() {
+    mountpoint -q "$PUNTO" || return 0
+    sync
+    umount "$PUNTO"
+}
+grabar_imagen() {  # <imagen[.gz]>: graba la imagen al comienzo de la SD y la verifica
+    local img="$1" estados n
+    if [ ! -f "$img" ]; then
+        echo "Error: no existe la imagen $img." >&2
+        return 1
+    fi
+    case "$img" in *.gz) LEER=(zcat "$img") ;; *) LEER=(cat "$img") ;; esac
+    echo "Grabando $(basename "$img") en la SD (puede tardar bastante)..."
+    "${LEER[@]}" | tee >(wc -c > /tmp/gs-grabados) | dd of="$NBD" bs=4M iflag=fullblock conv=fsync status=none
+    estados=("${PIPESTATUS[@]}")
+    sleep 1   # que wc termine de anotar
+    if [ "${estados[0]}" -ne 0 ] || [ "${estados[2]}" -ne 0 ]; then
+        echo "Error: no se pudo grabar la imagen (¿es más grande que la SD?)." >&2
+        return 1
+    fi
+    blockdev --flushbufs "$NBD"
+    n=$(cat /tmp/gs-grabados)
+    echo "Verificando lo grabado ($((n / 1024**2)) MB)..."
+    if cmp -s -n "$n" <("${LEER[@]}") "$NBD"; then
+        echo "GRABADO=VERIFICADO"
+    else
+        echo "GRABADO=DISTINTO"
+        return 1
+    fi
+}
+
 soltar() {
+    desmontar_sd 2>/dev/null || true
     if nbd-client -c "$NBD" >/dev/null 2>&1; then
         sync
         blockdev --flushbufs "$NBD" 2>/dev/null || true
@@ -61,52 +108,35 @@ for _ in $(seq 40); do [ "$(blockdev --getsize64 "$NBD" 2>/dev/null || echo 0)" 
 rc=0
 case "$ACCION" in
     actualizar)
-        bash "$AQUI/sincronizar.sh" "$NBD" "$1" "$2" || rc=$?
+        montar_sd || rc=$?
+        [ $rc -eq 0 ] && { python3 "$CUBEGM_PY" sincronizar "$PUNTO" "$1" "$2" || rc=$?; }
+        desmontar_sd
         ;;
     reinstalar)
-        bash "$AQUI/respaldar.sh" "$NBD" "$1" || rc=$?
-        [ $rc -eq 0 ] && { bash "$AQUI/instalar.sh" "$NBD" "$3" || rc=$?; }
-        [ $rc -eq 0 ] && { bash "$AQUI/sincronizar.sh" "$NBD" "$1" "$2" --restaurar || rc=$?; }
+        # Primero las partidas que tenga la SD (si se puede leer), después la fábrica y la biblioteca.
+        if montar_sd ro 2>/dev/null; then
+            python3 "$CUBEGM_PY" respaldar "$PUNTO" "$1" || rc=$?
+            desmontar_sd
+        else
+            echo "La SD no tiene el sistema del stick: no hay partidas para respaldar."
+        fi
+        [ $rc -eq 0 ] && { grabar_imagen "$3" || rc=$?; }
+        [ $rc -eq 0 ] && { montar_sd || rc=$?; }
+        [ $rc -eq 0 ] && { python3 "$CUBEGM_PY" sincronizar "$PUNTO" "$1" "$2" --restaurar || rc=$?; }
+        desmontar_sd
         ;;
     revisar)
         echo "TAMANO=$(blockdev --getsize64 "$NBD")"
-        echo "ETIQUETA=$(etiqueta_datos "$NBD")"
-        # Cargador, kernel y sistema (todo lo anterior a los datos) tienen que ser idénticos a la imagen.
-        IMAGEN="${GS_IMAGEN:-/root/gs/gamestick.img}"
-        if [ -f "$IMAGEN" ]; then
-            if DIF=$(cmp -n "$OFFSET_DATOS" "$IMAGEN" "$NBD" 2>&1); then
-                echo "SISTEMA=IGUAL"
-            else
-                echo "SISTEMA=DISTINTO ($DIF)"
-            fi
+        if montar_sd ro 2>/dev/null; then
+            python3 "$CUBEGM_PY" revisar "$PUNTO" || rc=$?
+            desmontar_sd
+        else
+            echo "CUBEGM=NO"
+            echo "JUEGOS="
         fi
         ;;
     grabar)
-        IMG="$1"
-        if [ ! -f "$IMG" ]; then
-            echo "Error: no existe la imagen $IMG." >&2
-            rc=1
-        else
-            case "$IMG" in *.gz) LEER=(zcat "$IMG") ;; *) LEER=(cat "$IMG") ;; esac
-            echo "Grabando $(basename "$IMG") en la SD (puede tardar bastante)..."
-            "${LEER[@]}" | tee >(wc -c > /tmp/gs-grabados) | dd of="$NBD" bs=4M iflag=fullblock conv=fsync status=none
-            ESTADOS=("${PIPESTATUS[@]}")
-            sleep 1   # que wc termine de anotar
-            if [ "${ESTADOS[0]}" -ne 0 ] || [ "${ESTADOS[2]}" -ne 0 ]; then
-                echo "Error: no se pudo grabar la imagen (¿es más grande que la SD?)." >&2
-                rc=1
-            else
-                blockdev --flushbufs "$NBD"
-                N=$(cat /tmp/gs-grabados)
-                echo "Verificando lo grabado ($((N / 1024**2)) MB)..."
-                if cmp -s -n "$N" <("${LEER[@]}") "$NBD"; then
-                    echo "GRABADO=VERIFICADO"
-                else
-                    echo "GRABADO=DISTINTO"
-                    rc=1
-                fi
-            fi
-        fi
+        grabar_imagen "$1" || rc=$?
         ;;
     probar)
         # Antes de medir, una escritura de prueba: si Windows no deja escribir, f3probe diría

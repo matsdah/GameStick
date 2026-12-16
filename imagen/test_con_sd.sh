@@ -1,17 +1,16 @@
 #!/bin/bash
 # Prueba de con_sd.sh: una "tarjeta" (archivo) prestada por pc/prestar_disco.py vía NBD,
-# igual que hace Windows con la SD real.
-# Uso: test_con_sd.sh <gamestick.img>
+# igual que hace Windows con la SD real. La imagen de fábrica de prueba imita a la de CubeGM:
+# primer sector mezclado (sin tabla de particiones) y una FAT32 en el byte 32256.
+# Uso: test_con_sd.sh
 set -uo pipefail
 
-IMG="$1"
 AQUI="$(cd "$(dirname "$0")" && pwd)"
-PRESTAR="$AQUI/../pc/prestar_disco.py"
-source "$AQUI/comun.sh"
+PC="$AQUI/../pc"
+PRESTAR="$PC/prestar_disco.py"
 W=/root/gs/w/test_con_sd
 PUERTO=10899
 FALLAS=0
-export GS_MIN_BYTES=1073741824
 
 ok()    { echo "OK    $1"; }
 falla() { echo "FALLA $1"; FALLAS=$((FALLAS + 1)); }
@@ -26,39 +25,69 @@ con_sd() {  # <args de con_sd.sh>: corre con_sd.sh y espera que el préstamo ter
     wait
     return $rc
 }
-mirar() {  # <tarjeta> <archivo dentro de gamestick/>: imprime su contenido
-    local l; l=$(losetup -f --show -r -o $OFFSET_DATOS "$1")
-    mount -o ro,noload "$l" "$W/m" && cat "$W/m/gamestick/$2" 2>/dev/null
-    umount "$W/m" 2>/dev/null; losetup -d "$l"
+mirar() {  # <tarjeta> <ruta dentro de la FAT32>: imprime su contenido
+    mount -t vfat -o ro,loop,offset=32256,utf8 "$1" "$W/m" && cat "$W/m/$2" 2>/dev/null
+    umount "$W/m" 2>/dev/null
+}
+generar() {  # arma $GEN desde $W/bib con el generador real
+    rm -rf "$W/.generado"
+    python3 -c "import sys; sys.path.insert(0, '$PC'); import gamestick; gamestick.generar(sys.argv[1], sys.argv[2])" \
+        "$W/bib" "$PC/consolas.json" >/dev/null
 }
 limpiar() { mountpoint -q "$W/m" && umount "$W/m"; nbd-client -d /dev/nbd0 >/dev/null 2>&1; pkill -f "$PRESTAR" 2>/dev/null; true; }
 trap limpiar EXIT
 
-rm -rf "$W"; mkdir -p "$W/m" "$W/bib/juegos/snes" "$W/bib/partidas" "$W/gen"
-truncate -s $((3 * 1024**3)) "$W/t1.card"
-echo ROM > "$W/bib/juegos/snes/Mario.sfc"
-echo 'cfg = "1"' > "$W/gen/gamestick.cfg"
+rm -rf "$W"; mkdir -p "$W/m" "$W/f" "$W/bib/juegos/psx" "$W/bib/portadas/psx" "$W/bib/partidas/saves/PS"
+GEN="$W/.generado/cubegm"
 
-# --- reinstalar a través del préstamo ---
+# --- imagen de fábrica de prueba ---
+truncate -s $((100 * 1024**2)) "$W/fabrica.img"
+printf '\xef\xbe\xad\xde%.0s' $(seq 128) | dd of="$W/fabrica.img" conv=notrunc status=none
+L=$(losetup -f --show -o 32256 "$W/fabrica.img")
+mkfs.vfat -F 32 -n CUBEGM "$L" >/dev/null && mount -t vfat -o utf8 "$L" "$W/f"
+mkdir -p "$W/f/cubegm/saves/PS" "$W/f/roms/psx/images" "$W/f/roms/nes"
+echo ELF > "$W/f/cubegm/rkgame"
+echo fabrica > "$W/f/roms/psx/tekken.img"
+echo fabrica > "$W/f/roms/psx/古墓丽影.pbp"
+echo fab > "$W/f/roms/psx/images/tekken.png"
+echo fabrica > "$W/f/roms/nes/Contra.zip"
+echo fabrica-partida > "$W/f/cubegm/saves/PS/tekken.mcr"
+umount "$W/f"; losetup -d "$L"
+gzip -kf "$W/fabrica.img"
+
+printf 'FILE "Crash.bin" BINARY\n' > "$W/bib/juegos/psx/Crash.cue"
+echo bin > "$W/bib/juegos/psx/Crash.bin"
+echo PNG > "$W/bib/portadas/psx/Crash.png"
+echo spyro > "$W/bib/partidas/saves/PS/Spyro.mcr"
+generar
+
+# --- reinstalar: graba la fábrica, pone la biblioteca y devuelve las partidas ---
+truncate -s $((1024**3)) "$W/t1.card"
 prestar "$W/t1.card"
-verificar "reinstalar por NBD termina bien" 'con_sd reinstalar "$W/bib" "$W/gen" "$IMG"'
-verificar "la tarjeta quedó con etiqueta GAMESTICK" '[ "$(etiqueta_datos "$W/t1.card")" = GAMESTICK ]'
-verificar "cargador grabado igual a la imagen" 'cmp -s -n 10485760 "$IMG" "$W/t1.card"'
-verificar "el juego llegó a la tarjeta" '[ "$(mirar "$W/t1.card" juegos/snes/Mario.sfc)" = ROM ]'
+verificar "reinstalar por NBD termina bien" 'con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz"'
+verificar "el primer sector quedó igual al de fábrica" 'cmp -s -n 512 "$W/fabrica.img" "$W/t1.card"'
+verificar "el sistema quedó en la tarjeta" '[ "$(mirar "$W/t1.card" cubegm/rkgame)" = ELF ]'
+verificar "el juego de la biblioteca llegó" '[ "$(mirar "$W/t1.card" roms/psx/Crash.bin)" = bin ]'
+verificar "los juegos de fábrica se fueron" '[ -z "$(mirar "$W/t1.card" roms/psx/tekken.img)" ] && [ -z "$(mirar "$W/t1.card" roms/nes/Contra.zip)" ]'
+verificar "la portada llegó" '[ "$(mirar "$W/t1.card" roms/psx/images/Crash.png)" = PNG ]'
+verificar "las partidas de la PC volvieron a la SD" '[ "$(mirar "$W/t1.card" cubegm/saves/PS/Spyro.mcr)" = spyro ]'
 verificar "nbd0 quedó libre" '! nbd-client -c /dev/nbd0 >/dev/null 2>&1'
 
-# --- actualizar a través del préstamo ---
-echo ROM2 > "$W/bib/juegos/snes/Zelda.sfc"
+# --- actualizar: juego nuevo y partida nueva hecha en el stick ---
+mount -t vfat -o loop,offset=32256,utf8 "$W/t1.card" "$W/m"
+echo nueva > "$W/m/cubegm/saves/PS/Crash.mcr"; umount "$W/m"
+echo pbp > "$W/bib/juegos/psx/Spyro.pbp"
+generar
 prestar "$W/t1.card"
-verificar "actualizar por NBD termina bien" 'con_sd actualizar "$W/bib" "$W/gen"'
-verificar "el juego nuevo llegó a la tarjeta" '[ "$(mirar "$W/t1.card" juegos/snes/Zelda.sfc)" = ROM2 ]'
+verificar "actualizar por NBD termina bien" 'con_sd actualizar "$W/bib" "$GEN"'
+verificar "el juego nuevo llegó" '[ "$(mirar "$W/t1.card" roms/psx/Spyro.pbp)" = pbp ]'
+verificar "la partida nueva se respaldó en la PC" '[ "$(cat "$W/bib/partidas/saves/PS/Crash.mcr")" = nueva ]'
 
 # --- revisar (solo lee) ---
 prestar "$W/t1.card"
 ANTES=$(sha256sum < "$W/t1.card")
-verificar "revisar por NBD termina bien" 'GS_IMAGEN="$IMG" con_sd revisar'
-verificar "revisar informa tamaño y etiqueta" 'grep -q "TAMANO=$((3 * 1024**3))" "$W/salida.txt" && grep -q "ETIQUETA=GAMESTICK" "$W/salida.txt"'
-verificar "revisar confirma que el sistema grabado es igual a la imagen" 'grep -q "SISTEMA=IGUAL" "$W/salida.txt"'
+verificar "revisar por NBD termina bien" 'con_sd revisar'
+verificar "revisar informa tamaño, sistema y juegos" 'grep -q "TAMANO=$((1024**3))" "$W/salida.txt" && grep -q "CUBEGM=SI" "$W/salida.txt" && grep -q "JUEGOS=2" "$W/salida.txt"'
 verificar "revisar no cambia la tarjeta" '[ "$(sha256sum < "$W/t1.card")" = "$ANTES" ]'
 verificar "no muestra mensajes internos de socat" '! grep -q socat "$W/salida.txt"'
 
@@ -71,25 +100,24 @@ prestar "$W/t3.card"
 GS_NBD_SOLO_LECTURA=1 con_sd probar; RC=$?
 verificar "si no se puede escribir, probar devuelve 6 y no acusa a la tarjeta" '[ $RC -eq 6 ] && ! grep -q "CAPACIDAD=FALSA" "$W/salida.txt"'
 
-# --- grabar una imagen comprimida (sistema de fábrica) ---
-head -c $((40 * 1024**2)) /dev/urandom > "$W/fabrica.img"
-gzip -kf "$W/fabrica.img"
-truncate -s $((2 * 1024**3)) "$W/t4.card"
+# --- grabar la imagen de fábrica sola ---
+truncate -s $((1024**3)) "$W/t4.card"
 prestar "$W/t4.card"
 verificar "grabar una imagen .gz por NBD termina bien" 'con_sd grabar "$W/fabrica.img.gz"'
-verificar "la tarjeta empieza con la imagen" 'cmp -s -n $((40 * 1024**2)) "$W/fabrica.img" "$W/t4.card"'
+verificar "la tarjeta es la imagen" 'cmp -s -n $((100 * 1024**2)) "$W/fabrica.img" "$W/t4.card"'
 verificar "grabar informa que verificó la copia" 'grep -q "GRABADO=VERIFICADO" "$W/salida.txt"'
 prestar "$W/t4.card"
 verificar "grabar rechaza una imagen que no existe" '! con_sd grabar /dev/null/no-existe.img.gz'
 
 # --- errores ---
-truncate -s $((2 * 1024**3)) "$W/t2.card"
+truncate -s $((1024**3)) "$W/t2.card"
 prestar "$W/t2.card"
-con_sd actualizar "$W/bib" "$W/gen"; RC=$?
-verificar "tarjeta sin sistema: actualizar devuelve 2" '[ $RC -eq 2 ]'
+ANTES=$(sha256sum < "$W/t2.card")
+con_sd actualizar "$W/bib" "$GEN"; RC=$?
+verificar "tarjeta sin el sistema: actualizar devuelve 2 sin escribir" '[ $RC -eq 2 ] && [ "$(sha256sum < "$W/t2.card")" = "$ANTES" ]'
 prestar "$W/t2.card"
-GS_IMAGEN="$IMG" con_sd revisar
-verificar "revisar detecta una tarjeta sin el sistema" 'grep -q "SISTEMA=DISTINTO" "$W/salida.txt"'
+con_sd revisar
+verificar "revisar detecta una tarjeta sin el sistema" 'grep -q "CUBEGM=NO" "$W/salida.txt"'
 verificar "nbd0 quedó libre después de un error" '! nbd-client -c /dev/nbd0 >/dev/null 2>&1'
 
 GS_ESPERA_NBD=3 timeout 30 bash "$AQUI/con_sd.sh" $PUERTO revisar >/dev/null 2>&1; RC=$?
