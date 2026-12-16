@@ -4,13 +4,14 @@ GameStick: actualiza o reinstala la SD del stick desde la biblioteca de la PC.
   -Modo Reinstalar   respalda partidas, graba el sistema en la SD (borra todo) y restaura todo
   -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño y si tiene el sistema
   -Modo Probar       BORRA la SD y mide su capacidad real (detecta tarjetas falsificadas)
+  -Modo Fabrica      BORRA la SD y graba el sistema de fábrica del stick (CubeGM, placa HCSEMI)
   -Simular           solo genera y muestra qué disco usaría; no toca la SD
 
 Windows no puede pasarle el lector de tarjetas a Ubuntu (ni con wsl --mount ni con usbipd),
 así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py).
 #>
 param(
-    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Probar')][string]$Modo = 'Actualizar',
+    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Probar', 'Fabrica')][string]$Modo = 'Actualizar',
     [switch]$Simular,
     [switch]$Elevado
 )
@@ -24,6 +25,7 @@ $Ajustes = 'C:\GameStick\ajustes.json'
 $ImagenWin = 'C:\GameStick\imagen\gamestick.img'
 $ImagenWsl = '/root/gs/gamestick.img'
 $Puerto = 10811
+$FabricaWin = 'C:\GameStick\respaldo\segam-16gb\SEGAM_066_EM-V1.00-2024-04-18.img.gz'
 
 function Write-Paso($texto) { Write-Host "`n== $texto" -ForegroundColor Cyan }
 
@@ -37,12 +39,13 @@ function Get-MensajeUbuntu([int]$codigo) {
     }
 }
 
-function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl) {
+function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl, [string]$fabricaWsl) {
     # Argumentos para imagen/con_sd.sh después del puerto.
     switch ($modo) {
         'Reinstalar' { return @('reinstalar', $bibWsl, $genWsl, $ImagenWsl) }
         'Revisar' { return @('revisar') }
         'Probar' { return @('probar') }
+        'Fabrica' { return @('grabar', $fabricaWsl) }
         default { return @('actualizar', $bibWsl, $genWsl) }
     }
 }
@@ -110,6 +113,13 @@ function Invoke-GameStick {
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
         }
 
+        if ($Modo -eq 'Fabrica') {
+            if (-not (Test-Path $FabricaWin)) { throw "Falta la imagen de fábrica $FabricaWin." }
+            Write-Host "`nATENCIÓN: se va a BORRAR TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB) para grabar el sistema de fábrica" -ForegroundColor Red
+            Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
+            if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
+        }
+
         if ($Modo -eq 'Probar') {
             Write-Host "`nATENCIÓN: la prueba BORRA TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB)" -ForegroundColor Red
             Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
@@ -155,13 +165,19 @@ function Invoke-GameStick {
             'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema y copiando la biblioteca (unos minutos)' }
             'Revisar' { Write-Paso 'Leyendo la SD desde Ubuntu' }
             'Probar' { Write-Paso 'Midiendo la capacidad real de la SD' }
+            'Fabrica' { Write-Paso 'Grabando el sistema de fábrica (alrededor de una hora: grabar y verificar)' }
             default { Write-Paso 'Copiando la biblioteca a la SD' }
         }
-        Invoke-Wsl bash "$scripts/con_sd.sh" $Puerto @(Get-AccionUbuntu $Modo $bibWsl $genWsl)
+        $fabricaWsl = if ($Modo -eq 'Fabrica') { ConvertTo-RutaWsl $FabricaWin } else { '' }
+        Invoke-Wsl bash "$scripts/con_sd.sh" $Puerto @(Get-AccionUbuntu $Modo $bibWsl $genWsl $fabricaWsl)
 
         if (-not $prestamo.WaitForExit(30000)) { throw 'Ubuntu terminó, pero la SD no se liberó. Reiniciá la PC antes de sacarla.' }
         if ($prestamo.ExitCode -ne 0) { throw "El préstamo de la SD terminó con error ($($prestamo.ExitCode))." }
         $prestamo = $null
+        if ($Modo -eq 'Fabrica') {
+            Write-Host "`nListo: la SD tiene el sistema de fábrica. Ponela en el stick (si Windows ofrece formatearla, tocá Cancelar)." -ForegroundColor Green
+            return 0
+        }
         if ($Modo -eq 'Probar') {
             Write-Host "`nListo: la SD tiene la capacidad que dice. Ya se puede usar Reinstalar." -ForegroundColor Green
             return 0

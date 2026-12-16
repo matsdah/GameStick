@@ -7,6 +7,7 @@
 #      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen>
 #      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO= y ETIQUETA=)
 #      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
+#      con_sd.sh <puerto> grabar <imagen[.gz]> (BORRA la SD: graba la imagen y la verifica)
 # Devuelve el código de la acción (2: la SD no tiene el sistema, 3: errores en la SD,
 # 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD).
 set -uo pipefail
@@ -77,6 +78,33 @@ case "$ACCION" in
                 echo "SISTEMA=IGUAL"
             else
                 echo "SISTEMA=DISTINTO ($DIF)"
+            fi
+        fi
+        ;;
+    grabar)
+        IMG="$1"
+        if [ ! -f "$IMG" ]; then
+            echo "Error: no existe la imagen $IMG." >&2
+            rc=1
+        else
+            case "$IMG" in *.gz) LEER=(zcat "$IMG") ;; *) LEER=(cat "$IMG") ;; esac
+            echo "Grabando $(basename "$IMG") en la SD (puede tardar bastante)..."
+            "${LEER[@]}" | tee >(wc -c > /tmp/gs-grabados) | dd of="$NBD" bs=4M iflag=fullblock conv=fsync status=none
+            ESTADOS=("${PIPESTATUS[@]}")
+            sleep 1   # que wc termine de anotar
+            if [ "${ESTADOS[0]}" -ne 0 ] || [ "${ESTADOS[2]}" -ne 0 ]; then
+                echo "Error: no se pudo grabar la imagen (¿es más grande que la SD?)." >&2
+                rc=1
+            else
+                blockdev --flushbufs "$NBD"
+                N=$(cat /tmp/gs-grabados)
+                echo "Verificando lo grabado ($((N / 1024**2)) MB)..."
+                if cmp -s -n "$N" <("${LEER[@]}") "$NBD"; then
+                    echo "GRABADO=VERIFICADO"
+                else
+                    echo "GRABADO=DISTINTO"
+                    rc=1
+                fi
             fi
         fi
         ;;

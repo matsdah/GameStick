@@ -71,6 +71,17 @@ prestar "$W/t3.card"
 GS_NBD_SOLO_LECTURA=1 con_sd probar; RC=$?
 verificar "si no se puede escribir, probar devuelve 6 y no acusa a la tarjeta" '[ $RC -eq 6 ] && ! grep -q "CAPACIDAD=FALSA" "$W/salida.txt"'
 
+# --- grabar una imagen comprimida (sistema de fábrica) ---
+head -c $((40 * 1024**2)) /dev/urandom > "$W/fabrica.img"
+gzip -kf "$W/fabrica.img"
+truncate -s $((2 * 1024**3)) "$W/t4.card"
+prestar "$W/t4.card"
+verificar "grabar una imagen .gz por NBD termina bien" 'con_sd grabar "$W/fabrica.img.gz"'
+verificar "la tarjeta empieza con la imagen" 'cmp -s -n $((40 * 1024**2)) "$W/fabrica.img" "$W/t4.card"'
+verificar "grabar informa que verificó la copia" 'grep -q "GRABADO=VERIFICADO" "$W/salida.txt"'
+prestar "$W/t4.card"
+verificar "grabar rechaza una imagen que no existe" '! con_sd grabar /dev/null/no-existe.img.gz'
+
 # --- errores ---
 truncate -s $((2 * 1024**3)) "$W/t2.card"
 prestar "$W/t2.card"
