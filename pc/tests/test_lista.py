@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gamestick  # noqa: E402
 
 CONSOLAS_JSON = {
-    "orden": ["arcade", "gb", "ngpc", "snes", "psx"],
+    "orden": ["arcade", "gb", "atari7800", "ngpc", "snes", "psx"],
     "consolas": {
         "snes": {"nombre": "Super Nintendo", "carpeta": "snes", "extensiones": [".sfc", ".smc", ".zip"],
                  "video_id": 6, "game_type": 0, "timer": "snes"},
@@ -17,6 +17,8 @@ CONSOLAS_JSON = {
                "video_id": 7, "game_type": 0, "timer": "gb"},
         "ngp": {"nombre": "Neo Geo Pocket", "carpeta": "ngpc", "extensiones": [".ngp", ".ngc", ".zip"],
                 "video_id": -12, "game_type": 0, "timer": "ngpc"},
+        "atari7800": {"nombre": "Atari 7800", "carpeta": "atari7800", "extensiones": [".a78", ".bin", ".zip"],
+                      "renombrar": {".bin": ".a78"}, "video_id": 17, "game_type": 0, "timer": "atari7800"},
         "psx": {"nombre": "PlayStation", "carpeta": "psx", "extensiones": [".cue", ".pbp", ".img", ".iso"],
                 "video_id": 9, "game_type": 0, "timer": "psx"},
     },
@@ -49,7 +51,7 @@ class ConBiblioteca(unittest.TestCase):
 
 class TestLista(ConBiblioteca):
     def test_cargar_consolas(self):
-        self.assertEqual(self.orden, ["arcade", "gb", "ngpc", "snes", "psx"])
+        self.assertEqual(self.orden, ["arcade", "gb", "atari7800", "ngpc", "snes", "psx"])
         ngp = self.consolas["ngp"]
         self.assertEqual((ngp.id, ngp.carpeta, ngp.video_id, ngp.timer), ("ngp", "ngpc", -12, "ngpc"))
 

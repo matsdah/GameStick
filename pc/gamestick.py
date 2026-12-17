@@ -16,7 +16,7 @@ import shutil
 import sys
 import unicodedata
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -40,6 +40,7 @@ class Consola:
     video_id: int
     game_type: int
     timer: str
+    renombrar: dict[str, str] = field(default_factory=dict)  # extensión en la biblioteca -> en la SD
 
 
 @dataclass
@@ -60,7 +61,10 @@ class Juego:
     @property
     def nombre_en_sd(self) -> str:
         # El menú de fábrica no abre .cue: abre la pista de datos cruda (2352 bytes por sector) como .img.
-        return f"{self.nombre}.img" if self.pista else self.archivo.name
+        if self.pista:
+            return f"{self.nombre}.img"
+        nueva = self.consola.renombrar.get(self.archivo.suffix.lower())
+        return f"{self.nombre}{nueva}" if nueva else self.archivo.name
 
 
 def cargar_consolas(ruta: Path) -> tuple[list[str], dict[str, Consola]]:
@@ -68,7 +72,8 @@ def cargar_consolas(ruta: Path) -> tuple[list[str], dict[str, Consola]]:
     consolas = {
         cid: Consola(id=cid, nombre=c["nombre"], carpeta=c["carpeta"],
                      extensiones=[e.lower() for e in c["extensiones"]],
-                     video_id=int(c["video_id"]), game_type=int(c["game_type"]), timer=c["timer"])
+                     video_id=int(c["video_id"]), game_type=int(c["game_type"]), timer=c["timer"],
+                     renombrar={k.lower(): v for k, v in c.get("renombrar", {}).items()})
         for cid, c in datos["consolas"].items()
     }
     return list(datos["orden"]), consolas

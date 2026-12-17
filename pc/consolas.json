@@ -13,9 +13,9 @@
     "arcade": {"nombre": "Arcade", "carpeta": "arcade", "extensiones": [".zip"], "video_id": 0, "game_type": 0, "timer": "/sdcard/game/cps"},
     "pcengine": {"nombre": "PC Engine", "carpeta": "pcengine", "extensiones": [".pce", ".zip"], "video_id": -12, "game_type": 0, "timer": "pcengine"},
     "ngp": {"nombre": "Neo Geo Pocket", "carpeta": "ngpc", "extensiones": [".ngp", ".ngc", ".zip"], "video_id": -12, "game_type": 0, "timer": "ngpc"},
-    "atari2600": {"nombre": "Atari 2600", "carpeta": "atari2600", "extensiones": [".a26", ".bin", ".zip"], "video_id": 15, "game_type": 0, "timer": "atari2600"},
+    "atari2600": {"nombre": "Atari 2600", "carpeta": "atari2600", "extensiones": [".a26", ".bin", ".zip"], "renombrar": {".bin": ".a26"}, "video_id": 15, "game_type": 0, "timer": "atari2600"},
     "atari5200": {"nombre": "Atari 5200", "carpeta": "atari5200", "extensiones": [".a52", ".bin", ".zip"], "video_id": -12, "game_type": 0, "timer": "atari5200"},
-    "atari7800": {"nombre": "Atari 7800", "carpeta": "atari7800", "extensiones": [".a78", ".zip"], "video_id": 17, "game_type": 0, "timer": "atari7800"},
+    "atari7800": {"nombre": "Atari 7800", "carpeta": "atari7800", "extensiones": [".a78", ".bin", ".zip"], "renombrar": {".bin": ".a78"}, "video_id": 17, "game_type": 0, "timer": "atari7800"},
     "lynx": {"nombre": "Atari Lynx", "carpeta": "atarilynx", "extensiones": [".lnx", ".zip"], "video_id": -12, "game_type": 0, "timer": "atarilynx"}
   }
 }

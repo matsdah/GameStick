@@ -75,6 +75,18 @@ class TestGenerar(ConBiblioteca):
         self.assertEqual(lineas, ["juegos/psx/Crash.bin\troms/psx/Crash.img"])
         self.assertIn("psx/Crash.img\t", self.fileinfo())
 
+    def test_bin_de_atari_7800_va_a_la_sd_como_a78(self):
+        # En el menú .bin es de Mega Drive; el emulador de 7800 reconoce el juego aunque no tenga cabecera.
+        crear(self.bib, "juegos/atari7800/Galaga (Europe).bin")
+        cantidad, avisos = self.generar()
+        self.assertEqual(cantidad, 1)
+        self.assertFalse([a for a in avisos if "extensión" in a], avisos)
+        lineas = (self.gen / "juegos.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lineas, ["juegos/atari7800/Galaga (Europe).bin\troms/atari7800/Galaga (Europe).a78"])
+        self.assertIn("<path>./Galaga (Europe).a78</path>",
+                      (self.gen / "roms/atari7800/gamelist.xml").read_text(encoding="utf-8-sig"))
+        self.assertIn("atari7800/Galaga (Europe).a78\t", self.fileinfo())
+
     def test_cue_de_varias_pistas_usa_la_primera_y_avisa(self):
         crear(self.bib, "juegos/psx/Wipeout.cue", cue("Wipeout (Track 1).bin") + cue("Wipeout (Track 2).bin"))
         crear(self.bib, "juegos/psx/Wipeout (Track 1).bin", b"datos")
@@ -177,6 +189,9 @@ class TestGenerar(ConBiblioteca):
         self.assertEqual(consolas["lynx"].carpeta, "atarilynx")
         self.assertEqual((consolas["nes"].video_id, consolas["nes"].game_type), (0, 2))
         self.assertIn(".cue", consolas["psx"].extensiones)
+        self.assertEqual(consolas["atari7800"].renombrar, {".bin": ".a78"})
+        self.assertEqual(consolas["atari2600"].renombrar, {".bin": ".a26"})
+        self.assertEqual(consolas["megadrive"].renombrar, {})
 
     def test_ajustes_por_defecto_fuera_de_onedrive(self):
         self.assertEqual(gamestick.AJUSTES_POR_DEFECTO, Path(r"C:\GameStick\ajustes.json"))
