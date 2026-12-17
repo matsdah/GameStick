@@ -61,6 +61,37 @@ function Get-RutaGenerado([string]$biblioteca) {
     return Join-Path (Split-Path $biblioteca -Parent) '.generado\cubegm'
 }
 
+function Convert-ImagenesMenu([string]$biblioteca, [string]$generado) {
+    # Las imágenes del menú (fondo, panel, consolas) pueden ser PNG, JPG, BMP o GIF: se pasan a PNG en
+    # <generado>\fondo, que es lo que lee Ubuntu. Si una no se puede abrir, pasa tal cual y Ubuntu avisa
+    # sin tocar la SD. Devuelve los avisos.
+    Add-Type -AssemblyName System.Drawing
+    $salida = Join-Path $generado 'fondo'
+    if (Test-Path -LiteralPath $salida) { Remove-Item -LiteralPath $salida -Recurse -Force }
+    New-Item -ItemType Directory -Force $salida | Out-Null
+    $avisos = @()
+    foreach ($nombre in 'fondo', 'panel', 'consolas') {
+        $origen = $null
+        foreach ($ext in 'png', 'jpg', 'jpeg', 'bmp', 'gif') {
+            $ruta = Join-Path $biblioteca "fondo\$nombre.$ext"
+            if (Test-Path -LiteralPath $ruta) { $origen = $ruta; break }
+        }
+        if (-not $origen) { continue }
+        $destino = Join-Path $salida "$nombre.png"
+        try {
+            $img = [System.Drawing.Image]::FromFile($origen)
+            try {
+                $bmp = New-Object System.Drawing.Bitmap $img
+                try { $bmp.Save($destino, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
+            } finally { $img.Dispose() }
+        } catch {
+            Copy-Item -LiteralPath $origen $destino
+            $avisos += "No se pudo abrir la imagen fondo\$(Split-Path $origen -Leaf): ese fondo queda como estaba."
+        }
+    }
+    return $avisos
+}
+
 function Invoke-Wsl {
     # Ejecuta un comando como root en Ubuntu sin pasar por un shell (los argumentos llegan tal cual).
     & wsl.exe -d $Distro -u root -e @args | Out-Host
@@ -152,6 +183,9 @@ function Invoke-GameStick {
         $generado = Get-RutaGenerado $biblioteca
         $bibWsl = ConvertTo-RutaWsl $biblioteca
         $genWsl = ConvertTo-RutaWsl $generado
+        if ($Modo -in 'Actualizar', 'Reinstalar') {
+            foreach ($aviso in @(Convert-ImagenesMenu $biblioteca $generado)) { Write-Host "  Aviso: $aviso" -ForegroundColor Yellow }
+        }
         $scripts = ConvertTo-RutaWsl "$Raiz\imagen"
 
         Write-Paso 'Prestándole la SD a Ubuntu'

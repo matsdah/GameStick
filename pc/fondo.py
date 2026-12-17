@@ -27,9 +27,10 @@ from pathlib import Path
 PANEL = (634, 414, 1208, 518)          # x0, y0, x1, y1 (sin incluir x1, y1) del panel en el fondo
 BORDE = 10                             # margen que también se difumina, para que no quede un corte
 IDIOMAS = ("ui_es.cpd", "ui_mx.cpd")   # Español y Español Mexicano (el stick viene en Mexicano)
-IMAGEN = Path("fondo") / "panel.png"   # dentro de la biblioteca
-FONDO = Path("fondo") / "fondo.png"
-CONSOLAS = Path("fondo") / "consolas.png"
+# Dentro de la carpeta de imágenes (<generado>/fondo: gamestick.ps1 pasa a PNG lo que haya en <biblioteca>/fondo)
+IMAGEN = "panel.png"
+FONDO = "fondo.png"
+CONSOLAS = "consolas.png"
 UI_GENERAL = "UI_Res.cpd"              # pantalla de consolas: MenuView.raw (con franja) y MenuBg.raw (limpio)
 LISTA = (62, 60, 596, 656)             # recuadro de la lista de juegos
 PIE = 650                              # los parches que empiezan más abajo son leyendas del pie
@@ -383,23 +384,23 @@ def aplicar(cpd: bytes, panel_png: bytes | None, fondo_png: bytes | None = None)
 
 # ---------- en la SD ----------
 
-def actualizar_sd(sd: Path, biblioteca: Path, respaldo: Path) -> list[str]:
-    """Deja los fondos de la SD como piden las imágenes de <biblioteca>/fondo (o los de fábrica si no están).
+def actualizar_sd(sd: Path, imagenes: Path, respaldo: Path) -> list[str]:
+    """Deja los fondos de la SD como piden las imágenes de la carpeta <imagenes> (o los de fábrica si no están).
 
     fondo.png y panel.png cambian la lista de juegos (ui_es.cpd, ui_mx.cpd); consolas.png, la pantalla
     de consolas (UI_Res.cpd). El original se guarda en <respaldo> la primera vez y siempre se parte de
     esa copia. Devuelve avisos; si alguna imagen no sirve, no toca la SD."""
-    sd, biblioteca, respaldo = Path(sd), Path(biblioteca), Path(respaldo)
-    imagenes = {}
-    for relativa in (IMAGEN, FONDO, CONSOLAS):
-        ruta = biblioteca / relativa
-        imagenes[relativa] = ruta.read_bytes() if ruta.is_file() else None
-        if imagenes[relativa] is not None:
+    sd, carpeta, respaldo = Path(sd), Path(imagenes), Path(respaldo)
+    leidas = {}
+    for nombre in (IMAGEN, FONDO, CONSOLAS):
+        ruta = carpeta / nombre
+        leidas[nombre] = ruta.read_bytes() if ruta.is_file() else None
+        if leidas[nombre] is not None:
             try:
-                leer_png(imagenes[relativa])
+                leer_png(leidas[nombre])
             except FormatoInvalido as e:
-                return [f"No se pudo usar {relativa.as_posix()}: {e}. El fondo del menú queda como estaba."]
-    imagen, fondo_img, consolas_img = imagenes[IMAGEN], imagenes[FONDO], imagenes[CONSOLAS]
+                return [f"No se pudo usar la imagen fondo\\{nombre[:-4]}: {e}. Los fondos del menú quedan como estaban."]
+    imagen, fondo_img, consolas_img = leidas[IMAGEN], leidas[FONDO], leidas[CONSOLAS]
     lista = (lambda o: aplicar(o, imagen, fondo_img)) if imagen is not None or fondo_img is not None else None
     trabajos = [(nombre, lista) for nombre in IDIOMAS]
     trabajos.append((UI_GENERAL, (lambda o: aplicar_consolas(o, consolas_img)) if consolas_img is not None else None))

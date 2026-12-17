@@ -62,5 +62,33 @@ Test-Caso 'no pone la SD fuera de línea (Windows no lo permite en extraíbles)'
     -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern '-IsOffline $true' -SimpleMatch -Quiet)
 }
 
+function New-ImagenPrueba([string]$ruta, [string]$formato, [int]$ancho = 40, [int]$alto = 20) {
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object System.Drawing.Bitmap $ancho, $alto
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::Red); $g.Dispose()
+    $bmp.Save($ruta, [System.Drawing.Imaging.ImageFormat]::$formato); $bmp.Dispose()
+}
+function Get-TamanoPng([string]$ruta) {
+    $b = [IO.File]::ReadAllBytes($ruta)
+    if ($b[0] -ne 0x89 -or $b[1] -ne 0x50) { return 'no es PNG' }
+    return '{0}x{1}' -f (($b[16] -shl 24) + ($b[17] -shl 16) + ($b[18] -shl 8) + $b[19]), (($b[20] -shl 24) + ($b[21] -shl 16) + ($b[22] -shl 8) + $b[23])
+}
+$tmpImg = Join-Path $env:TEMP ("gs-img-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Force "$tmpImg\bib\fondo", "$tmpImg\gen" | Out-Null
+New-ImagenPrueba "$tmpImg\bib\fondo\consolas.jpg" 'Jpeg' 64 36
+New-ImagenPrueba "$tmpImg\bib\fondo\fondo.png" 'Png' 32 18
+New-ImagenPrueba "$tmpImg\bib\fondo\fondo.jpg" 'Jpeg' 8 8
+Set-Content -Path "$tmpImg\bib\fondo\panel.png" -Value 'esto no es una imagen'
+$avisosImg = @(Convert-ImagenesMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'un fondo en JPG se pasa a PNG para el stick' { (Get-TamanoPng "$tmpImg\gen\fondo\consolas.png") -eq '64x36' }
+Test-Caso 'si hay PNG y JPG con el mismo nombre se usa el PNG' { (Get-TamanoPng "$tmpImg\gen\fondo\fondo.png") -eq '32x18' }
+Test-Caso 'una imagen rota pasa tal cual (Ubuntu avisa y no toca la SD)' {
+    (Test-Path "$tmpImg\gen\fondo\panel.png") -and ($avisosImg -join ' ') -like '*panel*'
+}
+Remove-Item "$tmpImg\bib\fondo\consolas.jpg"
+Convert-ImagenesMenu "$tmpImg\bib" "$tmpImg\gen" | Out-Null
+Test-Caso 'si sacás la imagen, deja de pasarse' { -not (Test-Path "$tmpImg\gen\fondo\consolas.png") }
+Remove-Item -Recurse -Force $tmpImg
+
 Write-Host "FALLAS: $fallas"
 exit $fallas

@@ -66,7 +66,7 @@ class TestCubeGM(unittest.TestCase):
         from test_fondo import cpd_de_fabrica, menu_raw, png
         fabrica = cpd_de_fabrica(menu_raw())
         crear(self.sd, "cubegm/ui_mx.cpd", fabrica)
-        crear(self.bib, "fondo/panel.png", png(1, 1, [(0, 255, 0, 255)]))
+        crear(self.gen, "fondo/panel.png", png(1, 1, [(0, 255, 0, 255)]))
         cubegm.sincronizar(self.sd, self.bib, self.gen)
         self.assertNotEqual((self.sd / "cubegm/ui_mx.cpd").read_bytes(), fabrica)
         self.assertEqual((self.bib.parent / "respaldo/interfaz/ui_mx.cpd").read_bytes(), fabrica)

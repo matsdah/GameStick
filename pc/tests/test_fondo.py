@@ -285,7 +285,7 @@ class TestEnLaSD(unittest.TestCase):
 
     def test_con_imagen_cambia_la_sd_y_guarda_el_original(self):
         (self.bib / "fondo" / "panel.png").write_bytes(png(1, 1, [(0, 255, 0, 255)]))
-        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual(avisos, [])
         self.assertEqual((self.respaldo / "ui_mx.cpd").read_bytes(), self.fabrica)
         self.assertNotEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
@@ -293,64 +293,64 @@ class TestEnLaSD(unittest.TestCase):
 
     def test_dos_veces_no_reescribe(self):
         (self.bib / "fondo" / "panel.png").write_bytes(png(1, 1, [(0, 255, 0, 255)]))
-        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         primera = (self.sd / "cubegm" / "ui_mx.cpd").read_bytes()
-        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), primera)
         self.assertEqual((self.respaldo / "ui_mx.cpd").read_bytes(), self.fabrica)  # el respaldo sigue siendo el de fábrica
 
     def test_sacar_la_imagen_vuelve_al_original(self):
         (self.bib / "fondo" / "panel.png").write_bytes(png(1, 1, [(0, 255, 0, 255)]))
-        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         (self.bib / "fondo" / "panel.png").unlink()
-        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
 
     def test_imagen_rota_avisa_y_no_toca_la_sd(self):
         (self.bib / "fondo" / "panel.png").write_bytes(b"\xff\xd8\xff no es png")
-        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual(len(avisos), 1)
-        self.assertIn("panel.png", avisos[0])
+        self.assertIn("panel", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
 
     def test_solo_fondo(self):
         (self.bib / "fondo" / "fondo.png").write_bytes(png(16, 9, [VERDE] * 144))
-        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])
         raw = fondo.leer_de_cpd((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), "menu.raw")
         self.assertEqual(pixel(raw, 1000, 100), rgb565(0, 255, 0))
         self.assertEqual((self.respaldo / "ui_mx.cpd").read_bytes(), self.fabrica)
 
     def test_fondo_roto_avisa_y_no_toca_la_sd(self):
         (self.bib / "fondo" / "fondo.png").write_bytes(b"GIF89a")
-        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual(len(avisos), 1)
-        self.assertIn("fondo.png", avisos[0])
+        self.assertIn("fondo\\fondo", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
 
     def test_consolas_solo_cambia_ui_res(self):
         ui_res = ui_res_de_fabrica()
         (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
         (self.bib / "fondo" / "consolas.png").write_bytes(png(16, 9, [VERDE] * 144))
-        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])
         self.assertNotEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
         self.assertEqual((self.respaldo / "UI_Res.cpd").read_bytes(), ui_res)
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
         self.assertFalse((self.respaldo / "ui_mx.cpd").exists())
         (self.bib / "fondo" / "consolas.png").unlink()
-        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
 
     def test_consolas_roto_avisa_y_no_toca_la_sd(self):
         ui_res = ui_res_de_fabrica()
         (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
         (self.bib / "fondo" / "consolas.png").write_bytes(b"no")
-        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
         self.assertEqual(len(avisos), 1)
-        self.assertIn("consolas.png", avisos[0])
+        self.assertIn("consolas", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
 
     def test_sin_imagen_y_sin_respaldo_no_hace_nada(self):
-        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])
         self.assertFalse(self.respaldo.exists())
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
 

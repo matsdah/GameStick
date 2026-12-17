@@ -156,7 +156,7 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
     print("Actualizando la cantidad de juegos de cada consola...")
     escribir_fileinfo(sd, generado / "roms" / "root.dat", biblioteca.parent / "respaldo" / "interfaz")
     print("Revisando el fondo del menú...")
-    for aviso in fondo.actualizar_sd(sd, biblioteca, biblioteca.parent / "respaldo" / "interfaz"):
+    for aviso in fondo.actualizar_sd(sd, generado / "fondo", biblioteca.parent / "respaldo" / "interfaz"):
         print(f"  Aviso: {aviso}")
 
 
