@@ -21,7 +21,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 AQUI = Path(__file__).resolve().parent
-CARPETAS_BIBLIOTECA = ["juegos", "portadas", "partidas", "fondo", "iconos"]
+CARPETAS_BIBLIOTECA = ["juegos", "portadas", "partidas", "fondo", "iconos", "sonidos"]
 DISCO_MIN = 8 * 2**30
 DISCO_MAX = 128 * 2**30  # la SD es de 64 GB; deja afuera SSD/HDD externos de 240 GB o más
 AJUSTES_POR_DEFECTO = Path(r"C:\GameStick\ajustes.json")  # fuera de OneDrive

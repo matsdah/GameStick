@@ -125,6 +125,19 @@ negro. Los 25 nombres salen de la tabla de íconos de rkgame (0x5225e4), en el o
 allgames, favorites, arcade, fbn, mame, atari2600, atari5200, atari7800, atarilynx, cps1, cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx. Nombre desconocido o imagen rota: aviso y se omite solo ese ícono. Siempre se parte del respaldo, así
 que borrar la imagen devuelve el de fábrica. Probado sobre el UI_Res.cpd de fábrica: solo cambian esos dos archivos. Confirmado en la tele (2026-12-17) con 14 íconos propios (JPEG de 512 y 1000 px).
 
+## Agregado 2026-12-17: sonido de los botones (`sonido.py`)
+
+setting.xml: `<sound><bgm file="" /><effect0 file="Button1.wav" /><effect1 file="Button1.wav" /></sound>`.
+rkgame (función en 0x41f0c0, cerca de `jpeg_dec` en la tabla de símbolos) busca `effect0`/`effect1` con mxml,
+abre `<work_path>/<file>`, lee 44 bytes fijos y toma canales (+22), Hz (+24), bits (+34) y largo de datos (+40)
+sin recorrer bloques: un WAV con LIST u otros bloques antes de `data` se leería mal. Por eso todo WAV se
+reescribe con cabecera mínima (PCM 16 bits mono 22050 Hz; los de fábrica son 8 bits 11025/22050 y 16 bits
+48000, así que el menú acepta varios formatos). main_Menu toca effect0 y effect1 con teclas distintas (64 y
+128 de mui_ReadJoystick); no está confirmado cuál es cuál en el control. `boton1` → effect0 y effect1,
+`boton2` → effect1, `sin sonido.*` → `gs_silencio.wav` (50 ms en silencio: un nombre vacío haría abrir la
+carpeta cubegm). Probado con setting.xml y chord.wav de fábrica: solo cambian los dos atributos `file`.
+Sin probar en la tele todavía.
+
 ## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
 
 `cubegm/fileinfo` es texto sin fin de línea: `total,favoritos,` y la cantidad de juegos de cada

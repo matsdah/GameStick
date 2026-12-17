@@ -52,6 +52,14 @@ imagen. Los nombres, en el orden en que aparecen en la pantalla de consolas:
   megadrive, ngpc (Neo Geo Pocket Color), psx (PlayStation)
 Borrá la imagen para volver al ícono de fábrica.
 
+Sonido de los botones: poné un WAV en la carpeta sonidos con el nombre boton1.wav y
+suena en todos los botones del menú. Si además ponés boton2.wav, ese reemplaza el
+sonido del otro grupo de botones. Tiene que ser WAV (MP3 no); conviene que sea corto
+(los de fábrica duran una décima de segundo). Para silenciar los botones, creá en esa
+carpeta un archivo llamado "sin sonido.txt". En sonidos\de fabrica quedan los sonidos
+que trae el stick: podés copiar uno y renombrarlo boton1.wav. Sacá los archivos de la
+carpeta para volver al sonido de fábrica.
+
 Idioma: Actualizar deja el menú solo en Español (México). En Configuración >
 Idioma aparece únicamente ese idioma.
 
@@ -62,6 +70,7 @@ Carpetas:
   partidas-anteriores\ versiones viejas de tus partidas, por si una se arruina
   fondo\               fondo.png, consolas.png y panel.png: tus imágenes para el menú (opcionales)
   iconos\              íconos propios de las consolas, por ejemplo psx.png (opcionales)
+  sonidos\             boton1.wav y boton2.wav: sonido de los botones del menú (opcionales)
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.
