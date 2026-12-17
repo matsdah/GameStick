@@ -19,6 +19,8 @@ Cómo agregar o quitar juegos:
 5. Cuando diga "Ya podés sacar la SD", sacala y ponela en el stick.
 
 Para quitar un juego: borrá la ROM (y su portada) y repetí los pasos 3 a 5.
+Actualizar le dice al menú cuántos juegos tiene cada consola: las consolas sin
+juegos en tu biblioteca deberían dejar de aparecer.
 
 Fondo propio en la lista de juegos: poné tu imagen en fondo\fondo.png (PNG, ideal
 1280 x 720; si tiene otra forma se recorta al centro). Reemplaza el fondo entero:

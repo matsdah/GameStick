@@ -116,3 +116,12 @@ Ampliación 2: `biblioteca/fondo/consolas.png` cambia `cubegm/UI_Res.cpd`: `Menu
 + blanco degradado + recuadro celeste + línea) se estima por fila cuánto blanco hay comparándolo con
 MenuBg y se reemplaza solo lo que se ve del fondo: vista + (imagen − limpio) × (1 − blanco). Así la
 franja, el recuadro y la línea quedan iguales. Respaldo y vuelta atrás como con los otros fondos.
+
+## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
+
+`cubegm/fileinfo` es texto sin fin de línea: `total,favoritos,` y la cantidad de juegos de cada
+carpeta en el orden del menú (arcade, fbneo, mame, atari2600, atari5200, atari7800, atarilynx, cps1,
+cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx);
+los números de fábrica coinciden con su root.dat. Actualizar lo reescribe contando las líneas de
+`fileinfo.001` del root.dat generado, conserva el número de favoritos y guarda el original en
+`respaldo/interfaz/fileinfo`. Objetivo: que el menú oculte las consolas sin juegos (a confirmar en la tele).

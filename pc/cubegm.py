@@ -7,8 +7,8 @@ Uso:
   cubegm.py revisar <sd>
 Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
 
-- Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, y en cubegm/ui_es.cpd, ui_mx.cpd
-  y UI_Res.cpd si hay imágenes en <biblioteca>/fondo (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
+- Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, en cubegm/fileinfo (cantidad de
+  juegos por consola) y en cubegm/ui_es.cpd, ui_mx.cpd y UI_Res.cpd si hay imágenes en <biblioteca>/fondo (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
   lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
 """
@@ -27,6 +27,11 @@ import fondo
 CARPETAS_PARTIDAS = ["saves", "states"]
 TOLERANCIA_FECHA = 2  # FAT guarda la hora de modificación con 2 s de precisión
 MARGEN_ESPACIO = 4 * 2**20
+# cubegm/fileinfo: "total,favoritos," + cantidad de juegos de cada carpeta, en este orden (el del menú).
+# Con los números de fábrica el menú muestra todas las consolas aunque no tengan juegos.
+ORDEN_FILEINFO = ["arcade", "fbneo", "mame", "atari2600", "atari5200", "atari7800", "atarilynx", "cps1", "cps2",
+                  "cps3", "pcengine", "nes", "nesh", "gb", "sfc", "snes", "gbc", "gba", "genesis", "gamegear",
+                  "megadrive", "ngpc", "psx"]
 
 
 class NoEsCubeGM(Exception):
@@ -148,9 +153,40 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         espejar(generado / "roms" / carpeta / "images", sd / "roms" / carpeta / "images")
         shutil.copyfile(generado / "roms" / carpeta / "gamelist.xml", sd / "roms" / carpeta / "gamelist.xml")
     shutil.copyfile(generado / "roms" / "root.dat", sd / "roms" / "root.dat")
+    print("Actualizando la cantidad de juegos de cada consola...")
+    escribir_fileinfo(sd, generado / "roms" / "root.dat", biblioteca.parent / "respaldo" / "interfaz")
     print("Revisando el fondo del menú...")
     for aviso in fondo.actualizar_sd(sd, biblioteca, biblioteca.parent / "respaldo" / "interfaz"):
         print(f"  Aviso: {aviso}")
+
+
+def escribir_fileinfo(sd: Path, root_dat: Path, respaldo: Path) -> None:
+    """Escribe en cubegm/fileinfo la cantidad real de juegos de cada consola (según el índice root.dat).
+
+    Conserva el número de favoritos. Guarda el original en <respaldo> la primera vez. Si la SD no
+    tiene ese archivo, no lo crea."""
+    destino = sd / "cubegm" / "fileinfo"
+    if not destino.is_file():
+        return
+    copia = respaldo / "fileinfo"
+    if not copia.is_file():
+        copia.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(destino, copia)
+    actual = destino.read_bytes().decode("ascii", errors="replace").strip("\x00\r\n ").split(",")
+    favoritos = actual[1] if len(actual) > 1 and actual[1].strip().isdigit() else "0"
+    with zipfile.ZipFile(root_dat) as z:
+        texto = z.read("fileinfo.001").decode("utf-8", errors="replace")
+    cantidades = {carpeta: 0 for carpeta in ORDEN_FILEINFO}
+    for linea in texto.splitlines():
+        carpeta = linea.split("/", 1)[0]
+        if linea.strip() and carpeta in cantidades:
+            cantidades[carpeta] += 1
+    valores = [sum(cantidades.values()), favoritos.strip()] + [cantidades[c] for c in ORDEN_FILEINFO]
+    nuevo = ",".join(str(v) for v in valores).encode("ascii")
+    if destino.read_bytes() != nuevo:
+        temporal = destino.with_name("fileinfo.nuevo")
+        temporal.write_bytes(nuevo)
+        os.replace(temporal, destino)
 
 
 def revisar_espacio(sd: Path, biblioteca: Path, generado: Path, queridos: dict[str, str],

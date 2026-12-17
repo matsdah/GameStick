@@ -71,6 +71,31 @@ class TestCubeGM(unittest.TestCase):
         self.assertNotEqual((self.sd / "cubegm/ui_mx.cpd").read_bytes(), fabrica)
         self.assertEqual((self.bib.parent / "respaldo/interfaz/ui_mx.cpd").read_bytes(), fabrica)
 
+    FILEINFO_FABRICA = ("20457,0,561,19,13,975,65,81,102,18,20,482,290,3935,1703,1072,1792,860,548,511,802,263,"
+                        "1701,81,15")
+
+    def test_escribe_la_cantidad_real_de_juegos(self):
+        crear(self.sd, "cubegm/fileinfo", self.FILEINFO_FABRICA.encode())
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        # total, favoritos y las 23 consolas en el orden del menú (psx es la última)
+        self.assertEqual((self.sd / "cubegm/fileinfo").read_text(), "1,0," + "0," * 22 + "1")
+        self.assertEqual((self.bib.parent / "respaldo/interfaz/fileinfo").read_text(), self.FILEINFO_FABRICA)
+
+    def test_cantidades_conservan_favoritos_y_cuentan_cada_consola(self):
+        crear(self.sd, "cubegm/fileinfo", self.FILEINFO_FABRICA.replace("20457,0,", "20457,3,").encode())
+        with zipfile.ZipFile(self.gen / "roms/root.dat", "w") as z:
+            for n in ("fileinfo.001", "fileinfo.002", "fileinfo.003"):
+                z.writestr(n, "psx/Crash.img\ta\nnes/Contra.nes\ta\nnes/Mario.nes\ta\ngb/Tetris.gb\ta\n")
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        valores = (self.sd / "cubegm/fileinfo").read_text().split(",")
+        orden = cubegm.ORDEN_FILEINFO
+        self.assertEqual(valores[:2], ["4", "3"])
+        self.assertEqual({orden[i]: int(v) for i, v in enumerate(valores[2:]) if int(v)}, {"psx": 1, "nes": 2, "gb": 1})
+
+    def test_sin_fileinfo_no_lo_crea(self):
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertFalse((self.sd / "cubegm/fileinfo").exists())
+
     def test_no_recopia_lo_que_no_cambio(self):
         cubegm.sincronizar(self.sd, self.bib, self.gen)
         en_sd = self.sd / "roms/psx/Crash.bin"

@@ -21,6 +21,8 @@ La SD no se puede abrir desde Windows: el sistema de fábrica deja mezclado a pr
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
+Actualizar también escribe en `cubegm\fileinfo` la cantidad de juegos de cada consola (el original queda en `C:\GameStick\respaldo\interfaz\`). Con los números de fábrica el menú mostraba todas las consolas; con los reales, las que no tienen juegos deberían ocultarse.
+
 ## Fondo propio en la lista de juegos
 
 Si ponés una imagen en `C:\GameStick\biblioteca\fondo\fondo.png` (PNG, ideal 1280 × 720; si tiene otra forma se recorta al centro), Actualizar la pone como fondo de la lista de juegos: reemplaza a los personajes, el panel de "Unknown", la franja blanca y las leyendas de abajo (también las que el menú repinta, por ejemplo en Favoritos). A la izquierda agrega un recuadro oscuro semitransparente para que se lean los nombres de los juegos. La portada sigue apareciendo arriba a la derecha. Borrá `fondo.png` para volver al fondo de fábrica.
