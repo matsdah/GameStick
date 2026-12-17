@@ -136,8 +136,8 @@ function Convert-ImagenesMenu([string]$biblioteca, [string]$generado) {
 
 function Convert-MusicaMenu([string]$biblioteca, [string]$generado) {
     # La canción de <biblioteca>\musica (MP3, M4A, WMA, WAV...) se pasa con el conversor de audio de
-    # Windows (Media Foundation) a WAV PCM 16 bits estéreo 22050 Hz en <generado>\musica\musica.wav, que es
-    # lo que el menú toca; Ubuntu le saca la cabecera y la corta. Si hay varias se usa la primera por
+    # Windows (Media Foundation) a MP3 MPEG-2 estéreo de 22050 Hz y 80 kbps en <generado>\musica\musica.mp3,
+    # que es lo único que el menú sabe tocar; Ubuntu lo revisa y lo copia. Si hay varias se usa la primera por
     # nombre. Si no se puede convertir, no se pasa nada (el menú queda sin música). Devuelve los avisos.
     $salida = Join-Path $generado 'musica'
     if (Test-Path -LiteralPath $salida) { Remove-Item -LiteralPath $salida -Recurse -Force }
@@ -153,7 +153,7 @@ function Convert-MusicaMenu([string]$biblioteca, [string]$generado) {
         $avisos += "Hay $($canciones.Count) canciones en la carpeta musica: se usa $($cancion.Name) (el menú toca una sola)."
     }
     New-Item -ItemType Directory -Force $salida | Out-Null
-    $destino = Join-Path $salida 'musica.wav'
+    $destino = Join-Path $salida 'musica.mp3'
     try {
         Add-Type -AssemblyName System.Runtime.WindowsRuntime
         $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
@@ -168,17 +168,16 @@ function Convert-MusicaMenu([string]$biblioteca, [string]$generado) {
         }
         $entrada = & $esperar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($cancion.FullName)) ([Windows.Storage.StorageFile]) 'IAsyncOperation`1'
         $dir = & $esperar ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync((Resolve-Path -LiteralPath $salida).Path)) ([Windows.Storage.StorageFolder]) 'IAsyncOperation`1'
-        $archivo = & $esperar ($dir.CreateFileAsync('musica.wav', [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile]) 'IAsyncOperation`1'
-        $perfil = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateWav([Windows.Media.MediaProperties.AudioEncodingQuality]::High)
-        $perfil.Audio.SampleRate = 22050; $perfil.Audio.ChannelCount = 2; $perfil.Audio.BitsPerSample = 16
-        $perfil.Audio.Bitrate = 22050 * 2 * 16
+        $archivo = & $esperar ($dir.CreateFileAsync('musica.mp3', [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile]) 'IAsyncOperation`1'
+        $perfil = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp3([Windows.Media.MediaProperties.AudioEncodingQuality]::Medium)
+        $perfil.Audio.SampleRate = 22050; $perfil.Audio.ChannelCount = 2; $perfil.Audio.Bitrate = 80000
         $conversor = New-Object Windows.Media.Transcoding.MediaTranscoder
         $prep = & $esperar ($conversor.PrepareFileTranscodeAsync($entrada, $archivo, $perfil)) ([Windows.Media.Transcoding.PrepareTranscodeResult]) 'IAsyncOperation`1'
         if (-not $prep.CanTranscode) { throw "Windows no la puede leer ($($prep.FailureReason))" }
         & $esperar ($prep.TranscodeAsync()) ([double]) 'IAsyncActionWithProgress`1'
     } catch {
         if (Test-Path -LiteralPath $destino) { Remove-Item -LiteralPath $destino -Force }
-        $avisos += "No se pudo convertir la canción musica\$($cancion.Name): el menú queda sin música. Probá pasarla a WAV."
+        $avisos += "No se pudo convertir la canción musica\$($cancion.Name): el menú queda sin música. Probá pasarla a MP3 o WAV."
     }
     return $avisos
 }

@@ -3,7 +3,6 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -242,41 +241,48 @@ class TestEnLaSD(unittest.TestCase):
 
 
 
-def estereo(segundos, hz=22050, izq=8000, der=-8000):
-    return wav(hz, 2, 16, [(izq, der)] * int(hz * segundos))
+CUADRO = 208                            # MPEG-2 capa 3, 64 kbps, 22050 Hz: 72 * 64000 // 22050
+
+
+def mp3(segundos, hz_idx=0, modo=1, version=2, id3=b""):
+    """MP3 de mentira: cuadros MPEG-2 capa 3 de 64 kbps (576 muestras cada uno), estéreo conjunto."""
+    b1 = 0xE0 | (version << 3) | (1 << 1) | 1             # versión, capa 3, sin CRC
+    cabecera = bytes([0xFF, b1, (8 << 4) | (hz_idx << 2), modo << 6])
+    cuadros = round(segundos * 22050 / 576)
+    return id3 + (cabecera + bytes(CUADRO - 4)) * cuadros
+
+
+def etiqueta_id3(largo):
+    t = largo
+    return b"ID3\x03\x00\x00" + bytes([(t >> 21) & 127, (t >> 14) & 127, (t >> 7) & 127, t & 127]) + b"\xff\xfb" * (largo // 2)
 
 
 class TestMusica(unittest.TestCase):
-    def test_formato_del_stick_pasa_tal_cual(self):
-        pcm, segundos = sonido.a_pcm_musica(estereo(1))
-        self.assertEqual(len(pcm), 22050 * 4)
-        self.assertEqual(struct.unpack_from("<2h", pcm, 0), (8000, -8000))
-        self.assertAlmostEqual(segundos, 1.0)
+    def test_mp3_del_stick_pasa_y_dice_cuanto_dura(self):
+        datos, segundos = sonido.preparar_mp3(mp3(10))
+        self.assertEqual(datos, mp3(10))
+        self.assertAlmostEqual(segundos, 10, delta=0.1)
 
-    def test_otros_formatos_se_convierten(self):
-        pcm, segundos = sonido.a_pcm_musica(wav(44100, 1, 8, [(192,)] * 44100))
-        self.assertEqual(len(pcm), 22050 * 4)
-        self.assertEqual(set(struct.unpack(f"<{len(pcm) // 2}h", pcm)), {16384})
-        self.assertAlmostEqual(segundos, 1.0)
+    def test_le_saca_la_etiqueta_id3(self):
+        datos, _ = sonido.preparar_mp3(mp3(2, id3=etiqueta_id3(300)) + b"TAG" + bytes(125))
+        self.assertEqual(datos, mp3(2))
 
-    @mock.patch.object(sonido, "MUSICA_MAXIMO", 10)
-    def test_larga_se_corta_con_final_suave(self):
-        pcm, segundos = sonido.a_pcm_musica(estereo(sonido.MUSICA_MAXIMO + 5, hz=2000))
-        self.assertAlmostEqual(segundos, sonido.MUSICA_MAXIMO + 5)
-        self.assertEqual(len(pcm), sonido.HZ_MUSICA * sonido.MUSICA_MAXIMO * 4)
-        muestras = struct.unpack(f"<{len(pcm) // 2}h", pcm)
-        self.assertEqual(muestras[:2], (8000, -8000))                 # el principio queda igual
-        self.assertEqual(muestras[-2:], (0, 0))                      # termina en silencio
-        mitad = len(muestras) - int(sonido.HZ_MUSICA * sonido.FUNDIDO / 2) * 2
-        self.assertTrue(3000 < muestras[mitad] < 5000, muestras[mitad])
-
-    def test_no_es_wav(self):
+    def test_otra_frecuencia_no_sirve(self):
         with self.assertRaises(sonido.SonidoInvalido):
-            sonido.a_pcm_musica(b"ID3 mp3")
+            sonido.preparar_mp3(mp3(1, version=3))       # MPEG-1, 44100 Hz
+
+    def test_mono_no_sirve(self):
+        with self.assertRaises(sonido.SonidoInvalido):
+            sonido.preparar_mp3(mp3(1, modo=3))
+
+    def test_no_es_mp3(self):
+        for datos in (b"RIFF....WAVE", b"", bytes(5000)):
+            with self.assertRaises(sonido.SonidoInvalido):
+                sonido.preparar_mp3(datos)
 
     def test_elegir_musica(self):
-        con = sonido.elegir_musica(SETTING_FABRICA, "gs_musica.pcm")
-        self.assertIn(b'<bgm file="gs_musica.pcm" />', con)
+        con = sonido.elegir_musica(SETTING_FABRICA, "gs_musica.mp3")
+        self.assertIn(b'<bgm file="gs_musica.mp3" />', con)
         self.assertEqual(sonido.elegir_musica(con, ""), SETTING_FABRICA)
         self.assertIsNone(sonido.elegir_musica(b"<config/>", "x"))
 
@@ -286,10 +292,11 @@ class TestMusicaEnLaSD(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         base = Path(self._tmp.name)
         self.sd, self.musica, self.respaldo = base / "sd", base / "biblioteca" / "musica", base / "respaldo"
-        self.convertida = base / "generado" / "musica" / "musica.wav"
-        (self.sd / "cubegm").mkdir(parents=True)
-        (self.sd / "cubegm" / "setting.xml").write_bytes(SETTING_FABRICA)
-        (self.sd / "cubegm" / "Back_In_The_City.mp3").write_bytes(b"ID3 cancion de fabrica")
+        self.convertida = base / "generado" / "musica" / "musica.mp3"
+        self.cubegm = self.sd / "cubegm"
+        self.cubegm.mkdir(parents=True)
+        (self.cubegm / "setting.xml").write_bytes(SETTING_FABRICA)
+        (self.cubegm / "Back_In_The_City.mp3").write_bytes(b"cancion de fabrica")
         self.musica.mkdir(parents=True)
         self.convertida.parent.mkdir(parents=True)
 
@@ -300,39 +307,34 @@ class TestMusicaEnLaSD(unittest.TestCase):
         return sonido.actualizar_musica_sd(self.sd, self.convertida, self.musica, self.respaldo)
 
     def bgm(self):
-        return sonido.musica_elegida((self.sd / "cubegm" / "setting.xml").read_bytes())
+        return sonido.musica_elegida((self.cubegm / "setting.xml").read_bytes())
 
     def test_sin_cancion_queda_sin_musica_y_te_deja_la_de_fabrica(self):
         self.assertEqual(self.correr(), [])
-        self.assertEqual((self.sd / "cubegm" / "setting.xml").read_bytes(), SETTING_FABRICA)
-        self.assertEqual((self.musica / "de fabrica" / "Back_In_The_City.mp3").read_bytes(), b"ID3 cancion de fabrica")
-
-    def test_entra_una_cancion_de_4_39(self):
-        self.assertGreaterEqual(sonido.MUSICA_MAXIMO, 4 * 60 + 39)
+        self.assertEqual((self.cubegm / "setting.xml").read_bytes(), SETTING_FABRICA)
+        self.assertEqual((self.musica / "de fabrica" / "Back_In_The_City.mp3").read_bytes(), b"cancion de fabrica")
 
     def test_con_cancion(self):
-        self.convertida.write_bytes(estereo(2))
+        self.convertida.write_bytes(mp3(279, id3=etiqueta_id3(40)))   # 4:39
         self.assertEqual(self.correr(), [])
-        self.assertEqual(self.bgm(), "gs_musica.pcm")
-        self.assertEqual(len((self.sd / "cubegm" / "gs_musica.pcm").read_bytes()), 2 * 22050 * 4)
+        self.assertEqual(self.bgm(), "gs_musica.mp3")
+        self.assertEqual((self.cubegm / "gs_musica.mp3").read_bytes(), mp3(279))
         self.assertEqual((self.respaldo / "setting.xml").read_bytes(), SETTING_FABRICA)
 
-    @mock.patch.object(sonido, "MUSICA_MAXIMO", 10)
-    def test_larga_avisa_el_corte(self):
-        self.convertida.write_bytes(estereo(70, hz=1000))
-        avisos = self.correr()
-        self.assertEqual(len(avisos), 1)
-        self.assertIn("dura 1:10", avisos[0])
-        self.assertIn("en 0:10", avisos[0])
-        self.assertEqual(self.bgm(), "gs_musica.pcm")
+    def test_borra_la_musica_vieja_sin_comprimir(self):
+        (self.cubegm / "gs_musica.pcm").write_bytes(bytes(100))
+        self.convertida.write_bytes(mp3(1))
+        self.correr()
+        self.assertFalse((self.cubegm / "gs_musica.pcm").exists())
+        self.assertEqual(self.bgm(), "gs_musica.mp3")
 
     def test_sacarla_vuelve_a_sin_musica(self):
-        self.convertida.write_bytes(estereo(1))
+        self.convertida.write_bytes(mp3(1))
         self.correr()
         self.convertida.unlink()
         self.assertEqual(self.correr(), [])
-        self.assertEqual((self.sd / "cubegm" / "setting.xml").read_bytes(), SETTING_FABRICA)
-        self.assertFalse((self.sd / "cubegm" / "gs_musica.pcm").exists())
+        self.assertEqual((self.cubegm / "setting.xml").read_bytes(), SETTING_FABRICA)
+        self.assertFalse((self.cubegm / "gs_musica.mp3").exists())
 
     def test_convertida_rota_avisa_y_queda_sin_musica(self):
         self.convertida.write_bytes(b"RIFF roto")
@@ -341,11 +343,11 @@ class TestMusicaEnLaSD(unittest.TestCase):
         self.assertEqual(self.bgm(), "")
 
     def test_dos_veces_no_reescribe(self):
-        self.convertida.write_bytes(estereo(1))
+        self.convertida.write_bytes(mp3(1))
         self.correr()
-        antes = {p.name: p.stat().st_mtime_ns for p in (self.sd / "cubegm").iterdir()}
+        antes = {p.name: p.stat().st_mtime_ns for p in self.cubegm.iterdir()}
         self.correr()
-        self.assertEqual(antes, {p.name: p.stat().st_mtime_ns for p in (self.sd / "cubegm").iterdir()})
+        self.assertEqual(antes, {p.name: p.stat().st_mtime_ns for p in self.cubegm.iterdir()})
 
 
 if __name__ == "__main__":

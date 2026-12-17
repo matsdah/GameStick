@@ -61,8 +61,9 @@ que trae el stick: podés copiar uno y renombrarlo boton1.wav. Sacá los archivo
 carpeta para volver al sonido de fábrica.
 
 Música del menú: poné una canción (MP3, M4A, WMA o WAV) en la carpeta musica y
-suena de fondo en el menú. Hasta 5 minutos: si dura más, se corta ahí con un final
-suave. Si hay varias se usa la primera por nombre. En musica\de fabrica queda la
+suena de fondo en el menú y vuelve a empezar cuando termina. Se pasa a MP3 liviano
+(unos 600 KB por minuto), así que puede durar lo que quieras. Si hay varias se usa la
+primera por nombre. En musica\de fabrica queda la
 canción que trae el stick (Back in the City): copiala a musica para usarla. Sacá la
 canción de la carpeta para volver al menú sin música.
 

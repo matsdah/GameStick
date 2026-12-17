@@ -115,31 +115,32 @@ function New-WavPrueba([string]$ruta, [int]$hz, [int]$segundos) {
     for ($k = 0; $k -lt $n; $k++) { $w.Write([int16](8000 * [Math]::Sin($k / 8))) }
     $w.Flush(); [IO.File]::WriteAllBytes($ruta, $ms.ToArray()); $w.Dispose()
 }
-function Get-FormatoWav([string]$ruta) {
-    $b = [IO.File]::ReadAllBytes($ruta); $i = 12
-    while ($i + 8 -le $b.Length) {
-        $tipo = [Text.Encoding]::ASCII.GetString($b, $i, 4); $largo = [BitConverter]::ToInt32($b, $i + 4)
-        if ($tipo -eq 'fmt ') { return '{0}c {1}hz {2}b' -f [BitConverter]::ToInt16($b, $i + 10), [BitConverter]::ToInt32($b, $i + 12), [BitConverter]::ToInt16($b, $i + 22) }
-        $i += 8 + $largo + ($largo -band 1)
-    }
-    return 'sin formato'
+function Get-FormatoMp3([string]$ruta) {
+    # versión, frecuencia y canales del primer cuadro MP3 (salteando la etiqueta ID3)
+    $b = [IO.File]::ReadAllBytes($ruta); $i = 0
+    if ([Text.Encoding]::ASCII.GetString($b, 0, 3) -eq 'ID3') { $i = 10 + ((($b[6] -band 127) * 2097152) + (($b[7] -band 127) * 16384) + (($b[8] -band 127) * 128) + ($b[9] -band 127)) }
+    while ($i + 1 -lt $b.Length -and -not ($b[$i] -eq 255 -and ($b[$i + 1] -band 224) -eq 224)) { $i++ }
+    if ($i + 3 -ge $b.Length) { return 'sin cuadros' }
+    $version = @{ 3 = 'MPEG1'; 2 = 'MPEG2'; 0 = 'MPEG2.5' }[(($b[$i + 1] -shr 3) -band 3)]
+    $hz = (($b[$i + 2] -shr 2) -band 3); $mono = (($b[$i + 3] -shr 6) -eq 3)
+    return '{0} hz{1} {2}' -f $version, $hz, $(if ($mono) { 'mono' } else { 'estereo' })
 }
 New-Item -ItemType Directory -Force "$tmpImg\bib\musica\de fabrica" | Out-Null
 $avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
-Test-Caso 'sin canción no se arma nada' { -not (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 0 }
+Test-Caso 'sin canción no se arma nada' { -not (Test-Path "$tmpImg\gen\musica\musica.mp3") -and $avisosMus.Count -eq 0 }
 New-WavPrueba "$tmpImg\bib\musica\cancion.wav" 44100 2
 New-WavPrueba "$tmpImg\bib\musica\de fabrica\otra.wav" 44100 1
 $avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
-Test-Caso 'la canción se pasa a WAV estéreo de 22050 Hz' { (Get-FormatoWav "$tmpImg\gen\musica\musica.wav") -eq '2c 22050hz 16b' -and $avisosMus.Count -eq 0 }
+Test-Caso 'la canción se pasa a MP3 MPEG-2 estéreo de 22050 Hz' { (Get-FormatoMp3 "$tmpImg\gen\musica\musica.mp3") -eq 'MPEG2 hz0 estereo' -and $avisosMus.Count -eq 0 }
 Set-Content -Path "$tmpImg\bib\musica\zeta.mp3" -Value 'esto no es una canción'
 $avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
 Test-Caso 'con dos canciones usa la primera y avisa' {
-    (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*cancion.wav*'
+    (Test-Path "$tmpImg\gen\musica\musica.mp3") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*cancion.wav*'
 }
 Remove-Item "$tmpImg\bib\musica\cancion.wav"
 $avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
 Test-Caso 'una canción que no se puede convertir avisa y no se pasa' {
-    -not (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*zeta.mp3*'
+    -not (Test-Path "$tmpImg\gen\musica\musica.mp3") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*zeta.mp3*'
 }
 Remove-Item -Recurse -Force $tmpImg
 

@@ -141,14 +141,17 @@ Sin probar en la tele todavía.
 ## Agregado 2026-12-17: música del menú
 
 rkgame (0x41fc14): si `<bgm file>` no está vacío abre `<work_path>/<file>`, lo carga entero (fseek/ftell/
-malloc/fread) y fija el formato sin leer cabecera: bytes por muestra − 1 = 1, canales − 1 = 1, 22050 Hz
-(0x41fcf8). O sea PCM s16le estéreo 22050 crudo; el `Back_In_The_City.mp3` de fábrica no se podría tocar tal
-cual (y bgm viene vacío). No hay decodificador de MP3 en Python estándar ni en la PC: gamestick.ps1
-`Convert-MusicaMenu` usa WinRT `MediaTranscoder` con `MediaEncodingProfile.CreateWav` (22050 Hz, 2 canales,
-16 bits; sale con un bloque JUNK antes de fmt) y `sonido.actualizar_musica_sd` le saca la cabecera, corta a
-MUSICA_MAXIMO = 300 s (pedido del usuario: una canción de 4:39; ≈26 MB en memoria, sin saber cuánta RAM libre
-tiene el stick) con FUNDIDO de 3 s, y escribe `cubegm/gs_musica.pcm`. Probado con la canción de fábrica (2:46,
-14,6 MB). Sin probar en la tele: si repite al terminar, en qué pantallas suena y si 26 MB entran en memoria.
+malloc/fread) y fija la estructura del sonido: +4 = 1, +8 = 1, +12 = 1 (canales − 1), +16 = 22050, +20 = 1.
+**Corrección:** primero lo leí como PCM crudo, pero SoundPlay (0x4201c8) con +4 == 1 crea un decodificador
+MP3 (MP3InitDecoder, Helix `xmp3_*`) y Mp3DecodeLoop (0x420c8c) decodifica cuadro a cuadro; al terminar, si
++20 != 0 vuelve al principio (bucle). La salida se toca a 22050 Hz estéreo, así que el archivo tiene que ser
+MPEG-2 capa 3, 22050 Hz, estéreo, como el `Back_In_The_City.mp3` de fábrica (fff2 90 40, sin usar porque
+bgm viene vacío). Con PCM crudo MP3FindSyncWord no encuentra cuadro (SoundPlay reintenta para siempre en
+0x420384: el menú se colgaría) o decodifica basura. gamestick.ps1 `Convert-MusicaMenu` usa WinRT
+`MediaTranscoder` con `MediaEncodingProfile.CreateMp3` (22050 Hz, 2 canales, 80 kbps; sale MPEG-2 capa 3
+con etiqueta ID3) y `sonido.actualizar_musica_sd` lo revisa (`preparar_mp3`), le saca las ID3 y escribe
+`cubegm/gs_musica.mp3`; borra el `gs_musica.pcm` de la versión anterior. Sin límite de duración: 4:39 ≈ 2,8 MB.
+Probado con una canción del usuario (64 s, 639 KB). Sin probar en la tele.
 
 ## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
 
