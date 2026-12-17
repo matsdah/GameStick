@@ -7,8 +7,8 @@ Uso:
   cubegm.py revisar <sd>
 Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
 
-- Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, y en cubegm/ui_es.cpd y ui_mx.cpd
-  si hay <biblioteca>/fondo/panel.png (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
+- Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, y en cubegm/ui_es.cpd, ui_mx.cpd
+  y UI_Res.cpd si hay imágenes en <biblioteca>/fondo (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
   lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
 """

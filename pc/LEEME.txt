@@ -26,6 +26,11 @@ sin panel, sin franja blanca y sin las leyendas de abajo. A la izquierda se agre
 un recuadro oscuro para que se lean los nombres de los juegos. Para volver al fondo
 de fábrica, borrá fondo.png. En los dos casos, repetí los pasos 3 a 5.
 
+Fondo propio en la pantalla de consolas: poné tu imagen en fondo\consolas.png
+(igual que fondo.png; puede ser la misma imagen copiada con ese nombre). Abajo se
+mantienen la franja blanca y el recuadro celeste que marca la consola elegida.
+Borrá consolas.png para volver al de fábrica.
+
 Imagen propia en el panel: el panel de "Unknown" y estrellas que aparece debajo de
 la portada es un dibujo del fondo, no datos del juego. Si ponés una imagen en
 fondo\panel.png, en ese lugar se ve tu imagen (centrada, sin deformarse; lo que
@@ -37,7 +42,7 @@ Carpetas:
   portadas\            portadas PNG, una carpeta por consola
   partidas\            copia de tus partidas guardadas (se trae del stick)
   partidas-anteriores\ versiones viejas de tus partidas, por si una se arruina
-  fondo\               fondo.png y panel.png: tus imágenes para el menú (opcionales)
+  fondo\               fondo.png, consolas.png y panel.png: tus imágenes para el menú (opcionales)
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.

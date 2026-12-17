@@ -25,6 +25,10 @@ Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.
 
 Si ponés una imagen en `C:\GameStick\biblioteca\fondo\fondo.png` (PNG, ideal 1280 × 720; si tiene otra forma se recorta al centro), Actualizar la pone como fondo de la lista de juegos: reemplaza a los personajes, el panel de "Unknown", la franja blanca y las leyendas de abajo (también las que el menú repinta, por ejemplo en Favoritos). A la izquierda agrega un recuadro oscuro semitransparente para que se lean los nombres de los juegos. La portada sigue apareciendo arriba a la derecha. Borrá `fondo.png` para volver al fondo de fábrica.
 
+## Fondo propio en la pantalla de consolas
+
+`C:\GameStick\biblioteca\fondo\consolas.png` (mismo formato que `fondo.png`; puede ser la misma imagen copiada con ese nombre) reemplaza el fondo de la pantalla de selección de consolas, guardado en `cubegm\UI_Res.cpd`. Se mantienen la franja blanca de abajo, donde van los íconos de las consolas, el recuadro celeste que marca la consola elegida y la línea de abajo. También cambia la versión limpia de ese fondo, que probablemente usan las pantallas de Sistema. Borrá `consolas.png` para volver al de fábrica.
+
 ## Imagen propia en el panel
 
 El panel de "Unknown", estrellas, "never" y "0" que aparece debajo de la portada está dibujado en la imagen de fondo del menú: no son datos del juego y no se pueden llenar. Si ponés una imagen en `C:\GameStick\biblioteca\fondo\panel.png`, Actualizar difumina ese panel y pone tu imagen encima, centrada y sin deformarse (ideal: PNG de unos 576 × 104). Se aplica al menú en Español y en Español Mexicano. La primera vez se guarda el original en `C:\GameStick\respaldo\interfaz\`; si borrás `panel.png`, el siguiente Actualizar deja el fondo de fábrica.

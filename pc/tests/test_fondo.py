@@ -226,6 +226,50 @@ class TestFondoCompleto(unittest.TestCase):
         self.assertEqual(pixel(raw, 1000, 100), rgb565(0, 255, 0))
 
 
+GRIS, CIAN = 0x8410, 0x07FF
+
+
+def ui_res_de_fabrica() -> bytes:
+    """Como cubegm/UI_Res.cpd: MenuBg (fondo limpio) y MenuView (mismo fondo + franja blanca + recuadro)."""
+    limpio = [GRIS] * (W * H)
+    vista = list(limpio)
+    for y in range(500, H):                       # 500-599: blanco a medias; 600 en adelante: blanco
+        for x in range(W):
+            vista[y * W + x] = 0xFFFF if y >= 600 else 0xC618
+    for x in range(200, 210):
+        vista[610 * W + x] = CIAN                 # recuadro celeste de la consola elegida
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Big/psx.raw", b"icono" * 50)
+        z.writestr("MenuBg.raw", struct.pack(f"<{W * H}H", *limpio))
+        z.writestr("MenuView.raw", struct.pack(f"<{W * H}H", *vista))
+    return a_cpd(buf.getvalue())
+
+
+def px_crudo(raw: bytes, x: int, y: int) -> int:
+    return struct.unpack_from("<H", raw, 2 * (y * W + x))[0]
+
+
+class TestConsolas(unittest.TestCase):
+    def setUp(self):
+        self.nuevo = fondo.aplicar_consolas(ui_res_de_fabrica(), png(16, 9, [VERDE] * 144))
+
+    def test_fondo_limpio_es_la_imagen(self):
+        limpio = fondo.leer_de_cpd(self.nuevo, "MenuBg.raw")
+        self.assertEqual({px_crudo(limpio, x, y) for x, y in ((0, 0), (640, 360), (1279, 719))}, {rgb565(0, 255, 0)})
+
+    def test_vista_conserva_franja_y_recuadro(self):
+        vista = fondo.leer_de_cpd(self.nuevo, "MenuView.raw")
+        self.assertEqual(px_crudo(vista, 100, 100), rgb565(0, 255, 0))   # arriba: tu imagen
+        self.assertEqual(px_crudo(vista, 100, 650), 0xFFFF)              # franja blanca
+        self.assertEqual(px_crudo(vista, 205, 610), CIAN)                # recuadro
+        medio = px_crudo(vista, 100, 550)                                # blanco a medias sobre tu imagen
+        self.assertTrue(40 <= (medio >> 5) & 63 <= 63 and 10 <= medio >> 11 <= 24, hex(medio))
+
+    def test_lo_demas_queda_igual(self):
+        self.assertEqual(fondo.leer_de_cpd(self.nuevo, "Big/psx.raw"), b"icono" * 50)
+
+
 class TestEnLaSD(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -282,6 +326,28 @@ class TestEnLaSD(unittest.TestCase):
         self.assertEqual(len(avisos), 1)
         self.assertIn("fondo.png", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
+
+    def test_consolas_solo_cambia_ui_res(self):
+        ui_res = ui_res_de_fabrica()
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
+        (self.bib / "fondo" / "consolas.png").write_bytes(png(16, 9, [VERDE] * 144))
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])
+        self.assertNotEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+        self.assertEqual((self.respaldo / "UI_Res.cpd").read_bytes(), ui_res)
+        self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
+        self.assertFalse((self.respaldo / "ui_mx.cpd").exists())
+        (self.bib / "fondo" / "consolas.png").unlink()
+        fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_consolas_roto_avisa_y_no_toca_la_sd(self):
+        ui_res = ui_res_de_fabrica()
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
+        (self.bib / "fondo" / "consolas.png").write_bytes(b"no")
+        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("consolas.png", avisos[0])
+        self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
 
     def test_sin_imagen_y_sin_respaldo_no_hace_nada(self):
         self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])

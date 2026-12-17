@@ -5,6 +5,8 @@ El panel no es información del juego: está dibujado en el fondo de la lista de
 - fondo.png: reemplaza el fondo entero (recortado al centro), con un recuadro oscuro para la lista
   y sin leyendas (también se tapan los pedazos que el menú repinta en el pie).
 - panel.png: se difumina la zona del panel y se pone la imagen encima, centrada y sin deformar.
+- consolas.png: fondo de la pantalla de consolas (cubegm/UI_Res.cpd); se conservan la franja blanca,
+  el recuadro celeste y la línea de abajo, que el menú necesita.
 Solo usa la biblioteca estándar (corre en Ubuntu).
 
 Formatos:
@@ -27,6 +29,8 @@ BORDE = 10                             # margen que también se difumina, para q
 IDIOMAS = ("ui_es.cpd", "ui_mx.cpd")   # Español y Español Mexicano (el stick viene en Mexicano)
 IMAGEN = Path("fondo") / "panel.png"   # dentro de la biblioteca
 FONDO = Path("fondo") / "fondo.png"
+CONSOLAS = Path("fondo") / "consolas.png"
+UI_GENERAL = "UI_Res.cpd"              # pantalla de consolas: MenuView.raw (con franja) y MenuBg.raw (limpio)
 LISTA = (62, 60, 596, 656)             # recuadro de la lista de juegos
 PIE = 650                              # los parches que empiezan más abajo son leyendas del pie
 
@@ -252,6 +256,50 @@ def cambiar_panel(menu: bytes, imagen_png: bytes | None) -> bytes:
     return bytes(nuevo)
 
 
+def _a_rgb(v: int) -> tuple[float, float, float]:
+    return ((v >> 11) & 31) * 255 / 31, ((v >> 5) & 63) * 255 / 63, (v & 31) * 255 / 31
+
+
+def _a_565(r: float, g: float, b: float) -> int:
+    r, g, b = (max(0, min(255, x)) for x in (r, g, b))
+    return (round(r * 31 / 255) << 11) | (round(g * 63 / 255) << 5) | round(b * 31 / 255)
+
+
+def cambiar_consolas(limpio: bytes, vista: bytes, imagen_png: bytes) -> tuple[bytes, bytes]:
+    """Pone la imagen en los dos fondos de la pantalla de consolas (1280x720 RGB565 sin cabecera).
+
+    La vista es el fondo limpio con blanco encima (más fuerte abajo) y el recuadro celeste. Se calcula
+    cuánto blanco tiene cada fila y se cambia solo la parte de abajo que deja ver: lo que el menú
+    agregó encima (franja, recuadro, línea) queda igual."""
+    W, H = 1280, 720
+    if len(limpio) != W * H * 2 or len(vista) != W * H * 2:
+        raise FormatoInvalido("el fondo de la pantalla de consolas no tiene el formato esperado")
+    b_px = struct.unpack(f"<{W * H}H", limpio)
+    v_px = struct.unpack(f"<{W * H}H", vista)
+    usr = cubrir(*leer_png(imagen_png), W, H)
+    nuevo_limpio, nueva_vista = [], []
+    for y in range(H):
+        muestras = []
+        for x in range(0, W, 4):
+            b, v = _a_rgb(b_px[y * W + x]), _a_rgb(v_px[y * W + x])
+            muestras += [max(0.0, min(1.0, (v[k] - b[k]) / (255 - b[k]))) for k in range(3) if 255 - b[k] > 40]
+        muestras.sort()
+        deja_ver = 1 - (muestras[len(muestras) // 2] if muestras else 1.0)
+        for x in range(W):
+            i = y * W + x
+            u = usr[i]
+            u = (u[0] * u[3] / 255, u[1] * u[3] / 255, u[2] * u[3] / 255)
+            b, v = _a_rgb(b_px[i]), _a_rgb(v_px[i])
+            nuevo_limpio.append(_a_565(*u))
+            nueva_vista.append(_a_565(*(v[k] + (u[k] - b[k]) * deja_ver for k in range(3))))
+    return struct.pack(f"<{W * H}H", *nuevo_limpio), struct.pack(f"<{W * H}H", *nueva_vista)
+
+
+def aplicar_consolas(cpd: bytes, imagen_png: bytes) -> bytes:
+    limpio, vista = cambiar_consolas(leer_de_cpd(cpd, "MenuBg.raw"), leer_de_cpd(cpd, "MenuView.raw"), imagen_png)
+    return reemplazar_en_cpd(reemplazar_en_cpd(cpd, "MenuBg.raw", limpio), "MenuView.raw", vista)
+
+
 # ---------- .cpd ----------
 
 def _nombre(datos, i, largo) -> str:
@@ -336,13 +384,14 @@ def aplicar(cpd: bytes, panel_png: bytes | None, fondo_png: bytes | None = None)
 # ---------- en la SD ----------
 
 def actualizar_sd(sd: Path, biblioteca: Path, respaldo: Path) -> list[str]:
-    """Deja el fondo de la SD como piden <biblioteca>/fondo/fondo.png y panel.png (o el de fábrica si no están).
+    """Deja los fondos de la SD como piden las imágenes de <biblioteca>/fondo (o los de fábrica si no están).
 
-    El original se guarda en <respaldo> la primera vez y siempre se parte de esa copia.
-    Devuelve avisos; si la imagen no sirve, no toca la SD."""
+    fondo.png y panel.png cambian la lista de juegos (ui_es.cpd, ui_mx.cpd); consolas.png, la pantalla
+    de consolas (UI_Res.cpd). El original se guarda en <respaldo> la primera vez y siempre se parte de
+    esa copia. Devuelve avisos; si alguna imagen no sirve, no toca la SD."""
     sd, biblioteca, respaldo = Path(sd), Path(biblioteca), Path(respaldo)
     imagenes = {}
-    for relativa in (IMAGEN, FONDO):
+    for relativa in (IMAGEN, FONDO, CONSOLAS):
         ruta = biblioteca / relativa
         imagenes[relativa] = ruta.read_bytes() if ruta.is_file() else None
         if imagenes[relativa] is not None:
@@ -350,19 +399,21 @@ def actualizar_sd(sd: Path, biblioteca: Path, respaldo: Path) -> list[str]:
                 leer_png(imagenes[relativa])
             except FormatoInvalido as e:
                 return [f"No se pudo usar {relativa.as_posix()}: {e}. El fondo del menú queda como estaba."]
-    imagen, fondo_img = imagenes[IMAGEN], imagenes[FONDO]
-    hay_cambios = imagen is not None or fondo_img is not None
+    imagen, fondo_img, consolas_img = imagenes[IMAGEN], imagenes[FONDO], imagenes[CONSOLAS]
+    lista = (lambda o: aplicar(o, imagen, fondo_img)) if imagen is not None or fondo_img is not None else None
+    trabajos = [(nombre, lista) for nombre in IDIOMAS]
+    trabajos.append((UI_GENERAL, (lambda o: aplicar_consolas(o, consolas_img)) if consolas_img is not None else None))
     avisos = []
-    for nombre in IDIOMAS:
+    for nombre, cambiar in trabajos:
         en_sd, copia = sd / "cubegm" / nombre, respaldo / nombre
-        if not en_sd.is_file() or (not hay_cambios and not copia.is_file()):
+        if not en_sd.is_file() or (cambiar is None and not copia.is_file()):
             continue
         if not copia.is_file():
             copia.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(en_sd, copia)
         original = copia.read_bytes()
         try:
-            deseado = aplicar(original, imagen, fondo_img) if hay_cambios else original
+            deseado = cambiar(original) if cambiar is not None else original
         except FormatoInvalido as e:
             avisos.append(f"No se pudo cambiar el fondo de {nombre}: {e}.")
             continue

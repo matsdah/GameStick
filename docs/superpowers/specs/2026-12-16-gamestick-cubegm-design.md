@@ -110,3 +110,9 @@ Ampliación (mismo día): `biblioteca/fondo/fondo.png` reemplaza el fondo entero
 (x 62–596, y 60–656) y sin leyendas: los parches de `menu.raw` que empiezan en y ≥ 650 (leyendas
 del pie que el menú repinta) se tapan con el fondo nuevo. Las barras de la fila elegida no se tocan.
 Si además hay `panel.png`, se aplica encima; si no, la zona del panel muestra el fondo limpio.
+
+Ampliación 2: `biblioteca/fondo/consolas.png` cambia `cubegm/UI_Res.cpd`: `MenuBg.raw` (fondo limpio,
+1280×720 RGB565 sin cabecera) pasa a ser la imagen, y en `MenuView.raw` (pantalla de consolas = MenuBg
++ blanco degradado + recuadro celeste + línea) se estima por fila cuánto blanco hay comparándolo con
+MenuBg y se reemplaza solo lo que se ve del fondo: vista + (imagen − limpio) × (1 − blanco). Así la
+franja, el recuadro y la línea quedan iguales. Respaldo y vuelta atrás como con los otros fondos.
