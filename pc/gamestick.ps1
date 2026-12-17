@@ -65,10 +65,38 @@ function Get-RutaGenerado([string]$biblioteca) {
     return Join-Path (Split-Path $biblioteca -Parent) '.generado\cubegm'
 }
 
+function ConvertTo-Png([string]$origen, [string]$destino, [int]$maximo = 0) {
+    # Guarda la imagen como PNG; con $maximo, la achica (sin deformar) si algún lado lo supera.
+    # Devuelve $false si no se pudo abrir.
+    try {
+        $img = [System.Drawing.Image]::FromFile($origen)
+        try {
+            $escala = 1.0
+            if ($maximo -gt 0) { $escala = [Math]::Min(1.0, $maximo / [Math]::Max($img.Width, $img.Height)) }
+            $ancho = [Math]::Max(1, [int][Math]::Round($img.Width * $escala))
+            $alto = [Math]::Max(1, [int][Math]::Round($img.Height * $escala))
+            $bmp = New-Object System.Drawing.Bitmap $ancho, $alto
+            try {
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                try {
+                    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $g.DrawImage($img, 0, 0, $ancho, $alto)
+                } finally { $g.Dispose() }
+                $bmp.Save($destino, [System.Drawing.Imaging.ImageFormat]::Png)
+            } finally { $bmp.Dispose() }
+        } finally { $img.Dispose() }
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 function Convert-ImagenesMenu([string]$biblioteca, [string]$generado) {
     # Las imágenes del menú (fondo, panel, consolas) pueden ser PNG, JPG, BMP o GIF: se pasan a PNG en
     # <generado>\fondo, que es lo que lee Ubuntu. Si una no se puede abrir, pasa tal cual y Ubuntu avisa
-    # sin tocar la SD. Devuelve los avisos.
+    # sin tocar la SD. Los íconos (<biblioteca>\iconos\<consola>.*) van a <generado>\fondo\iconos, con el
+    # nombre en minúsculas y achicados si son enormes; el que no se puede abrir no se pasa (queda el de
+    # siempre). Devuelve los avisos.
     Add-Type -AssemblyName System.Drawing
     $salida = Join-Path $generado 'fondo'
     if (Test-Path -LiteralPath $salida) { Remove-Item -LiteralPath $salida -Recurse -Force }
@@ -82,15 +110,25 @@ function Convert-ImagenesMenu([string]$biblioteca, [string]$generado) {
         }
         if (-not $origen) { continue }
         $destino = Join-Path $salida "$nombre.png"
-        try {
-            $img = [System.Drawing.Image]::FromFile($origen)
-            try {
-                $bmp = New-Object System.Drawing.Bitmap $img
-                try { $bmp.Save($destino, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose() }
-            } finally { $img.Dispose() }
-        } catch {
+        if (-not (ConvertTo-Png $origen $destino)) {
             Copy-Item -LiteralPath $origen $destino
             $avisos += "No se pudo abrir la imagen fondo\$(Split-Path $origen -Leaf): ese fondo queda como estaba."
+        }
+    }
+    $carpetaIconos = Join-Path $biblioteca 'iconos'
+    if (Test-Path -LiteralPath $carpetaIconos) {
+        $salidaIconos = Join-Path $salida 'iconos'
+        New-Item -ItemType Directory -Force $salidaIconos | Out-Null
+        $extensiones = @('.png', '.jpg', '.jpeg', '.bmp', '.gif')
+        $porConsola = Get-ChildItem -LiteralPath $carpetaIconos -File |
+            Where-Object { $extensiones -contains $_.Extension.ToLower() } |
+            Sort-Object { [array]::IndexOf($extensiones, $_.Extension.ToLower()) } |
+            Group-Object { $_.BaseName.ToLower() }
+        foreach ($grupo in $porConsola) {
+            $origen = $grupo.Group[0]
+            if (-not (ConvertTo-Png $origen.FullName (Join-Path $salidaIconos "$($grupo.Name).png") 1000)) {
+                $avisos += "No se pudo abrir la imagen iconos\$($origen.Name): ese ícono queda como estaba."
+            }
         }
     }
     return $avisos

@@ -7,6 +7,8 @@ El panel no es información del juego: está dibujado en el fondo de la lista de
 - panel.png: se difumina la zona del panel y se pone la imagen encima, centrada y sin deformar.
 - consolas.png: fondo de la pantalla de consolas (cubegm/UI_Res.cpd); se conservan la franja blanca,
   el recuadro celeste y la línea de abajo, que el menú necesita.
+- iconos/<consola>.png: ícono de esa consola en la pantalla de consolas (Big/ y Small/ en UI_Res.cpd,
+  cuadrados RGB565 sin cabecera); se recorta al centro y lo transparente queda negro.
 Además deja el menú solo en Español (México): en cubegm/setting.xml la lista de idiomas queda con ese
 único idioma, y en UI_Res.cpd los textos de todos los idiomas se reemplazan por los de Español (México),
 por si el menú cargara otro.
@@ -35,6 +37,11 @@ IDIOMAS = ("ui_es.cpd", "ui_mx.cpd")   # Español y Español Mexicano (el stick 
 IMAGEN = "panel.png"
 FONDO = "fondo.png"
 CONSOLAS = "consolas.png"
+ICONOS_CARPETA = "iconos"
+# Íconos de la pantalla de consolas, en el orden de la ronda (tabla fija de rkgame)
+ICONOS = ("allgames", "favorites", "arcade", "fbn", "mame", "atari2600", "atari5200", "atari7800", "atarilynx",
+          "cps1", "cps2", "cps3", "pcengine", "nes", "nesh", "gb", "sfc", "snes", "gbc", "gba", "genesis",
+          "gamegear", "megadrive", "ngpc", "psx")
 UI_GENERAL = "UI_Res.cpd"              # pantalla de consolas: MenuView.raw (con franja) y MenuBg.raw (limpio)
 CARPETA_IDIOMA = "10es_mx"             # textos de Español (México) dentro de UI_Res.cpd
 CONFIGURACION = "setting.xml"          # lista de idiomas del menú y el idioma elegido
@@ -307,6 +314,49 @@ def aplicar_consolas(cpd: bytes, imagen_png: bytes) -> bytes:
     return reemplazar_varios_en_cpd(cpd, {"MenuBg.raw": limpio, "MenuView.raw": vista})
 
 
+# ---------- íconos de consolas ----------
+
+def cambiar_icono(raw: bytes, imagen_png: bytes) -> bytes:
+    """Devuelve el ícono (cuadrado RGB565 del mismo tamaño que <raw>) hecho con la imagen."""
+    lado = math.isqrt(len(raw) // 2)
+    if lado == 0 or lado * lado * 2 != len(raw):
+        raise FormatoInvalido("el ícono de fábrica no tiene el tamaño esperado")
+    ancho, alto, px = leer_png(imagen_png)
+    salida = [_a_565(*(c * a / 255 for c in (r, g, b))) for r, g, b, a in cubrir(ancho, alto, px, lado, lado)]
+    return struct.pack(f"<{lado * lado}H", *salida)
+
+
+def aplicar_iconos(cpd: bytes, iconos: dict[str, bytes]) -> bytes:
+    """Pone en UI_Res.cpd los íconos pedidos ({consola: PNG}), en el tamaño grande y en el chico."""
+    cambios = {}
+    for consola, imagen in iconos.items():
+        for carpeta in ("Big", "Small"):
+            nombre = f"{carpeta}/{consola}.raw"
+            cambios[nombre] = cambiar_icono(leer_de_cpd(cpd, nombre), imagen)
+    return reemplazar_varios_en_cpd(cpd, cambios) if cambios else cpd
+
+
+def leer_iconos(carpeta: Path) -> tuple[dict[str, bytes], list[str]]:
+    """Lee <carpeta>/<consola>.png. Devuelve los que sirven y avisos por los que no."""
+    iconos, avisos = {}, []
+    if not carpeta.is_dir():
+        return iconos, avisos
+    for ruta in sorted(carpeta.glob("*.png")):
+        consola = ruta.stem.lower()
+        if consola not in ICONOS:
+            avisos.append(f"El ícono {ICONOS_CARPETA}\\{ruta.stem} no corresponde a ninguna consola: el nombre "
+                          f"tiene que ser uno de estos: {', '.join(ICONOS)}.")
+            continue
+        datos = ruta.read_bytes()
+        try:
+            leer_png(datos)
+        except FormatoInvalido as e:
+            avisos.append(f"No se pudo usar el ícono {ICONOS_CARPETA}\\{ruta.stem}: {e}. Queda el de siempre.")
+            continue
+        iconos[consola] = datos
+    return iconos, avisos
+
+
 # ---------- idioma ----------
 
 _UI = re.compile(rb"\s*<ui\s[^>]*?/>")
@@ -434,7 +484,7 @@ def actualizar_sd(sd: Path, imagenes: Path, respaldo: Path) -> list[str]:
     """Deja los fondos de la SD como piden las imágenes de la carpeta <imagenes> (o los de fábrica si no están).
 
     fondo.png y panel.png cambian la lista de juegos (ui_es.cpd, ui_mx.cpd); consolas.png, la pantalla
-    de consolas (UI_Res.cpd), donde además todos los idiomas quedan con los textos de Español (México). El original se guarda en <respaldo> la primera vez y siempre se parte de
+    de consolas (UI_Res.cpd), igual que los íconos de <imagenes>/iconos, y donde además todos los idiomas quedan con los textos de Español (México). El original se guarda en <respaldo> la primera vez y siempre se parte de
     esa copia. Devuelve avisos; si alguna imagen no sirve, no toca la SD."""
     sd, carpeta, respaldo = Path(sd), Path(imagenes), Path(respaldo)
     leidas = {}
@@ -447,11 +497,11 @@ def actualizar_sd(sd: Path, imagenes: Path, respaldo: Path) -> list[str]:
             except FormatoInvalido as e:
                 return [f"No se pudo usar la imagen fondo\\{nombre[:-4]}: {e}. Los fondos del menú quedan como estaban."]
     imagen, fondo_img, consolas_img = leidas[IMAGEN], leidas[FONDO], leidas[CONSOLAS]
+    iconos, avisos = leer_iconos(carpeta / ICONOS_CARPETA)
     lista = (lambda o: aplicar(o, imagen, fondo_img)) if imagen is not None or fondo_img is not None else None
     trabajos = [(nombre, lista) for nombre in IDIOMAS]
-    trabajos.append((UI_GENERAL, lambda o: textos_en_todos_los_idiomas(
-        aplicar_consolas(o, consolas_img) if consolas_img is not None else o)))
-    avisos = []
+    trabajos.append((UI_GENERAL, lambda o: textos_en_todos_los_idiomas(aplicar_iconos(
+        aplicar_consolas(o, consolas_img) if consolas_img is not None else o, iconos))))
     for nombre, cambiar in trabajos:
         en_sd, copia = sd / "cubegm" / nombre, respaldo / nombre
         if not en_sd.is_file() or (cambiar is None and not copia.is_file()):

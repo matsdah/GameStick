@@ -270,6 +270,54 @@ class TestConsolas(unittest.TestCase):
         self.assertEqual(fondo.leer_de_cpd(self.nuevo, "Big/psx.raw"), b"icono" * 50)
 
 
+GRANDE, CHICO = 227, 205                     # lados de los íconos de fábrica (Big/ y Small/)
+
+
+def ui_res_con_iconos() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for consola in ("psx", "gba"):
+            z.writestr(f"Big/{consola}.raw", struct.pack("<H", GRIS) * GRANDE * GRANDE)
+            z.writestr(f"Small/{consola}.raw", struct.pack("<H", GRIS) * CHICO * CHICO)
+        z.writestr("MenuBg.raw", b"fondo")
+    return a_cpd(buf.getvalue())
+
+
+def todo_de_un_color(raw: bytes) -> set[int]:
+    return set(struct.unpack(f"<{len(raw) // 2}H", raw))
+
+
+class TestIconos(unittest.TestCase):
+    def test_lista_de_consolas_en_el_orden_de_la_ronda(self):
+        self.assertEqual(fondo.ICONOS, (
+            "allgames", "favorites", "arcade", "fbn", "mame", "atari2600", "atari5200", "atari7800", "atarilynx",
+            "cps1", "cps2", "cps3", "pcengine", "nes", "nesh", "gb", "sfc", "snes", "gbc", "gba", "genesis",
+            "gamegear", "megadrive", "ngpc", "psx"))
+
+    def test_llena_los_dos_tamanos_y_no_toca_los_demas(self):
+        nuevo = fondo.aplicar_iconos(ui_res_con_iconos(), {"psx": png(4, 4, [ROJO] * 16)})
+        with de_cpd(nuevo) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(len(z.read("Big/psx.raw")), GRANDE * GRANDE * 2)
+            self.assertEqual(todo_de_un_color(z.read("Big/psx.raw")), {rgb565(255, 0, 0)})
+            self.assertEqual(len(z.read("Small/psx.raw")), CHICO * CHICO * 2)
+            self.assertEqual(todo_de_un_color(z.read("Small/psx.raw")), {rgb565(255, 0, 0)})
+            self.assertEqual(todo_de_un_color(z.read("Big/gba.raw")), {GRIS})
+            self.assertEqual(z.read("MenuBg.raw"), b"fondo")
+
+    def test_imagen_no_cuadrada_se_recorta_al_centro(self):
+        raw = fondo.cambiar_icono(struct.pack("<H", GRIS) * GRANDE * GRANDE, png(3, 1, [ROJO, VERDE, AZUL]))
+        self.assertEqual(todo_de_un_color(raw), {rgb565(0, 255, 0)})
+
+    def test_lo_transparente_queda_negro(self):
+        raw = fondo.cambiar_icono(struct.pack("<H", GRIS) * CHICO * CHICO, png(1, 1, [(255, 0, 0, 0)]))
+        self.assertEqual(todo_de_un_color(raw), {0})
+
+    def test_icono_que_no_es_cuadrado_no_se_toca(self):
+        with self.assertRaises(fondo.FormatoInvalido):
+            fondo.cambiar_icono(b"icono" * 50, png(1, 1, [ROJO]))
+
+
 SETTING_FABRICA = ('<?xml version="1.0" encoding="utf-8" ?> <autorun file="" driver="" /> '
                    '<defaultlanguage>6</defaultlanguage>\n<displayfps>0</displayfps> <autorestore>01</autorestore> '
                    '<config\nlanguage="9" volume="8" /> <ui name="00 ARABIC" filename="ui_ar.cpd"\ngamelist="0" /> '
@@ -415,6 +463,42 @@ class TestEnLaSD(unittest.TestCase):
         self.assertEqual(len(avisos), 1)
         self.assertIn("consolas", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_iconos_cambian_la_sd_y_sacarlos_vuelve_al_original(self):
+        ui_res = ui_res_con_iconos()
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
+        (self.bib / "fondo" / "iconos").mkdir()
+        (self.bib / "fondo" / "iconos" / "psx.png").write_bytes(png(2, 2, [AZUL] * 4))
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])
+        en_sd = (self.sd / "cubegm" / "UI_Res.cpd").read_bytes()
+        self.assertEqual(todo_de_un_color(fondo.leer_de_cpd(en_sd, "Big/psx.raw")), {rgb565(0, 0, 255)})
+        self.assertEqual((self.respaldo / "UI_Res.cpd").read_bytes(), ui_res)
+        (self.bib / "fondo" / "iconos" / "psx.png").unlink()
+        fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
+        self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_icono_con_nombre_desconocido_avisa(self):
+        ui_res = ui_res_con_iconos()
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
+        (self.bib / "fondo" / "iconos").mkdir()
+        (self.bib / "fondo" / "iconos" / "playstation.png").write_bytes(png(2, 2, [AZUL] * 4))
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("iconos\\playstation", avisos[0])
+        self.assertIn("psx", avisos[0])                        # sugiere los nombres que sí existen
+        self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_icono_roto_avisa_y_pone_los_demas(self):
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res_con_iconos())
+        (self.bib / "fondo" / "iconos").mkdir()
+        (self.bib / "fondo" / "iconos" / "psx.png").write_bytes(b"no es png")
+        (self.bib / "fondo" / "iconos" / "gba.png").write_bytes(png(2, 2, [VERDE] * 4))
+        avisos = fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo)
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("iconos\\psx", avisos[0])
+        en_sd = (self.sd / "cubegm" / "UI_Res.cpd").read_bytes()
+        self.assertEqual(todo_de_un_color(fondo.leer_de_cpd(en_sd, "Big/psx.raw")), {GRIS})
+        self.assertEqual(todo_de_un_color(fondo.leer_de_cpd(en_sd, "Small/gba.raw")), {rgb565(0, 255, 0)})
 
     def test_ui_res_queda_en_espanol_mexicano_en_todos_los_idiomas(self):
         ui_res = ui_res_con_idiomas()

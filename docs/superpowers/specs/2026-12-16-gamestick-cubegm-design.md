@@ -117,6 +117,14 @@ Ampliación 2: `biblioteca/fondo/consolas.png` cambia `cubegm/UI_Res.cpd`: `Menu
 MenuBg y se reemplaza solo lo que se ve del fondo: vista + (imagen − limpio) × (1 − blanco). Así la
 franja, el recuadro y la línea quedan iguales. Respaldo y vuelta atrás como con los otros fondos.
 
+Ampliación 3 (íconos): `biblioteca/iconos/<consola>.*` → Windows lo pasa a `.generado/cubegm/fondo/iconos/<consola>.png`
+(nombre en minúsculas, lado mayor hasta 1000 px; si hay varios formatos gana PNG) → `fondo.aplicar_iconos`
+reemplaza `Big/<consola>.raw` y `Small/<consola>.raw` de UI_Res.cpd (cuadrados RGB565 LE sin cabecera; el
+lado sale del tamaño del original: 227 y 205 en fábrica), recortando al centro (`cubrir`) y con alfa sobre
+negro. Los 25 nombres salen de la tabla de íconos de rkgame (0x5225e4), en el orden de la ronda:
+allgames, favorites, arcade, fbn, mame, atari2600, atari5200, atari7800, atarilynx, cps1, cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx. Nombre desconocido o imagen rota: aviso y se omite solo ese ícono. Siempre se parte del respaldo, así
+que borrar la imagen devuelve el de fábrica. Probado sobre el UI_Res.cpd de fábrica: solo cambian esos dos archivos.
+
 ## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
 
 `cubegm/fileinfo` es texto sin fin de línea: `total,favoritos,` y la cantidad de juegos de cada

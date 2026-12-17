@@ -41,6 +41,17 @@ fondo\panel.png, en ese lugar se ve tu imagen (centrada, sin deformarse; lo que
 sobra queda difuminado). Ideal: PNG de unos 576 x 104. Para volver al fondo de
 fábrica, borrá panel.png. En los dos casos, repetí los pasos 3 a 5.
 
+Íconos de las consolas: poné una imagen en la carpeta iconos con el nombre de la
+consola (por ejemplo iconos\psx.png o iconos\gba.jpg). Va cuadrada, ideal de 227 x 227
+o más; si tiene otra forma se recorta al centro, y lo transparente queda negro. El
+nombre de la consola está dibujado en el ícono: si querés que se lea, ponelo en tu
+imagen. Los nombres, en el orden en que aparecen en la pantalla de consolas:
+  allgames (Todos los juegos), favorites (Favoritos), arcade, fbn (Final Burn Neo),
+  mame, atari2600, atari5200, atari7800, atarilynx, cps1, cps2, cps3 (Capcom),
+  pcengine, nes, nesh, gb, sfc (Super Famicom), snes, gbc, gba, genesis, gamegear,
+  megadrive, ngpc (Neo Geo Pocket Color), psx (PlayStation)
+Borrá la imagen para volver al ícono de fábrica.
+
 Idioma: Actualizar deja el menú solo en Español (México). En Configuración >
 Idioma aparece únicamente ese idioma.
 
@@ -50,6 +61,7 @@ Carpetas:
   partidas\            copia de tus partidas guardadas (se trae del stick)
   partidas-anteriores\ versiones viejas de tus partidas, por si una se arruina
   fondo\               fondo.png, consolas.png y panel.png: tus imágenes para el menú (opcionales)
+  iconos\              íconos propios de las consolas, por ejemplo psx.png (opcionales)
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.

@@ -35,6 +35,10 @@ Si ponés una imagen en `C:\GameStick\biblioteca\fondo\fondo.png` (PNG, ideal 12
 
 `C:\GameStick\biblioteca\fondo\consolas.png` (mismo formato que `fondo.png`; puede ser la misma imagen copiada con ese nombre) reemplaza el fondo de la pantalla de selección de consolas, guardado en `cubegm\UI_Res.cpd`. Se mantienen la franja blanca de abajo, donde van los íconos de las consolas, el recuadro celeste que marca la consola elegida y la línea de abajo. También cambia la versión limpia de ese fondo, que probablemente usan las pantallas de Sistema. Borrá `consolas.png` para volver al de fábrica.
 
+## Íconos propios de las consolas
+
+Cada imagen de `C:\GameStick\biblioteca\iconos` con el nombre de una consola (`psx.png`, `gba.jpg`, …; PNG, JPG, BMP o GIF) reemplaza el ícono de esa consola en la pantalla de consolas: `Big/<consola>.raw` (227 × 227, el elegido) y `Small/<consola>.raw` (205 × 205) dentro de `cubegm\UI_Res.cpd`. Se recorta al centro y lo transparente queda negro. Las imágenes de más de 1000 píxeles se achican en Windows antes de pasarlas. Un nombre que no es de ninguna consola o una imagen que no se puede abrir solo genera un aviso: ese ícono queda como estaba y los demás se aplican. Borrá la imagen para volver al ícono de fábrica. Los nombres, en el orden de la pantalla: allgames, favorites, arcade, fbn, mame, atari2600, atari5200, atari7800, atarilynx, cps1, cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx.
+
 ## Imagen propia en el panel
 
 El panel de "Unknown", estrellas, "never" y "0" que aparece debajo de la portada está dibujado en la imagen de fondo del menú: no son datos del juego y no se pueden llenar. Si ponés una imagen en `C:\GameStick\biblioteca\fondo\panel.png`, Actualizar difumina ese panel y pone tu imagen encima, centrada y sin deformarse (ideal: PNG de unos 576 × 104). Se aplica al menú en Español y en Español Mexicano. La primera vez se guarda el original en `C:\GameStick\respaldo\interfaz\`; si borrás `panel.png`, el siguiente Actualizar deja el fondo de fábrica.

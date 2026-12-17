@@ -72,7 +72,7 @@ function New-ImagenPrueba([string]$ruta, [string]$formato, [int]$ancho = 40, [in
     $bmp.Save($ruta, [System.Drawing.Imaging.ImageFormat]::$formato); $bmp.Dispose()
 }
 function Get-TamanoPng([string]$ruta) {
-    $b = [IO.File]::ReadAllBytes($ruta)
+    $b = [int[]][IO.File]::ReadAllBytes($ruta)   # en int: con byte, -shl se pasa de 255
     if ($b[0] -ne 0x89 -or $b[1] -ne 0x50) { return 'no es PNG' }
     return '{0}x{1}' -f (($b[16] -shl 24) + ($b[17] -shl 16) + ($b[18] -shl 8) + $b[19]), (($b[20] -shl 24) + ($b[21] -shl 16) + ($b[22] -shl 8) + $b[23])
 }
@@ -91,6 +91,21 @@ Test-Caso 'una imagen rota pasa tal cual (Ubuntu avisa y no toca la SD)' {
 Remove-Item "$tmpImg\bib\fondo\consolas.jpg"
 Convert-ImagenesMenu "$tmpImg\bib" "$tmpImg\gen" | Out-Null
 Test-Caso 'si sacás la imagen, deja de pasarse' { -not (Test-Path "$tmpImg\gen\fondo\consolas.png") }
+New-Item -ItemType Directory -Force "$tmpImg\bib\iconos" | Out-Null
+New-ImagenPrueba "$tmpImg\bib\iconos\PSX.jpg" 'Jpeg' 30 30
+New-ImagenPrueba "$tmpImg\bib\iconos\gba.png" 'Png' 20 20
+New-ImagenPrueba "$tmpImg\bib\iconos\gba.bmp" 'Bmp' 9 9
+New-ImagenPrueba "$tmpImg\bib\iconos\nes.gif" 'Gif' 2400 1200
+Set-Content -Path "$tmpImg\bib\iconos\snes.jpg" -Value 'esto no es una imagen'
+Set-Content -Path "$tmpImg\bib\iconos\desktop.ini" -Value '[x]'
+$avisosIco = @(Convert-ImagenesMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'un ícono en JPG se pasa a PNG con el nombre en minúsculas' { (Get-TamanoPng "$tmpImg\gen\fondo\iconos\psx.png") -eq '30x30' }
+Test-Caso 'si hay PNG y BMP del mismo ícono se usa el PNG' { (Get-TamanoPng "$tmpImg\gen\fondo\iconos\gba.png") -eq '20x20' }
+Test-Caso 'un ícono enorme se achica antes de pasarlo' { (Get-TamanoPng "$tmpImg\gen\fondo\iconos\nes.png") -eq '1000x500' }
+Test-Caso 'un ícono roto avisa y no se pasa' {
+    -not (Test-Path "$tmpImg\gen\fondo\iconos\snes.png") -and ($avisosIco -join ' ') -like '*iconos\snes.jpg*'
+}
+Test-Caso 'los archivos que no son imágenes se ignoran' { @(Get-ChildItem "$tmpImg\gen\fondo\iconos").Count -eq 3 -and @($avisosIco -like '*iconos*').Count -eq 1 }
 Remove-Item -Recurse -Force $tmpImg
 
 Write-Host "FALLAS: $fallas"
