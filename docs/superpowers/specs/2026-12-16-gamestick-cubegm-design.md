@@ -123,7 +123,7 @@ reemplaza `Big/<consola>.raw` y `Small/<consola>.raw` de UI_Res.cpd (cuadrados R
 lado sale del tamaño del original: 227 y 205 en fábrica), recortando al centro (`cubrir`) y con alfa sobre
 negro. Los 25 nombres salen de la tabla de íconos de rkgame (0x5225e4), en el orden de la ronda:
 allgames, favorites, arcade, fbn, mame, atari2600, atari5200, atari7800, atarilynx, cps1, cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx. Nombre desconocido o imagen rota: aviso y se omite solo ese ícono. Siempre se parte del respaldo, así
-que borrar la imagen devuelve el de fábrica. Probado sobre el UI_Res.cpd de fábrica: solo cambian esos dos archivos.
+que borrar la imagen devuelve el de fábrica. Probado sobre el UI_Res.cpd de fábrica: solo cambian esos dos archivos. Confirmado en la tele (2026-12-17) con 14 íconos propios (JPEG de 512 y 1000 px).
 
 ## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
 
