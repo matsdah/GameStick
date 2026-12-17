@@ -154,3 +154,7 @@ pone la FAT en solo lectura.
   `fsck.fat -n` y, si hay daños, `fsck.fat -a -w -f`; vuelve a poner la etiqueta de fábrica (11 espacios,
   que fsck cambia); verifica con `fsck.fat -n`. fsck sale con 1 también en la imagen de fábrica (etiqueta
   en blanco, bit sucio, contador de libres): `reparar.py problemas` filtra esos avisos.
+- Resultado real: fsck dejó la partida en 0 bytes (su primer cluster figuraba libre) y guardó la cadena suelta
+  en `FSCK0000.REC`; el rescate crudo y el .REC eran idénticos y la partida estaba entera (28 secciones de
+  Pokémon con firma 0x08012025 y checksum correctos). Regla nueva: una partida de 0 bytes en la SD no pisa
+  la copia de la PC, y Actualizar le devuelve la de la PC (`devolver_vacias`).

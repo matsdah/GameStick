@@ -103,6 +103,8 @@ def respaldar(sd: Path, biblioteca: Path) -> int:
             try:
                 if mismo_contenido(origen, destino):
                     continue
+                if origen.stat().st_size == 0 and destino.is_file() and destino.stat().st_size > 0:
+                    continue    # cortada al reparar la SD: la buena es la de la PC (devolver_vacias)
                 datos = leer_partida(origen)
             except OSError:
                 ilegibles.append(relativa.as_posix())
@@ -121,6 +123,19 @@ def respaldar(sd: Path, biblioteca: Path) -> int:
     if ilegibles:
         raise PartidasIlegibles(ilegibles)
     return copiados
+
+
+def devolver_vacias(sd: Path, biblioteca: Path) -> int:
+    """Las partidas que en la SD quedaron en 0 bytes (cortadas al reparar la FAT) vuelven desde la PC."""
+    sd, biblioteca = Path(sd), Path(biblioteca)
+    devueltas = 0
+    for carpeta in CARPETAS_PARTIDAS:
+        raiz = sd / "cubegm" / carpeta
+        for en_sd in archivos_bajo(raiz):
+            pc = biblioteca / "partidas" / carpeta / en_sd.relative_to(raiz)
+            if en_sd.stat().st_size == 0 and pc.is_file() and pc.stat().st_size > 0:
+                devueltas += copiar(pc, en_sd, por_contenido=True)
+    return devueltas
 
 
 def restaurar(sd: Path, biblioteca: Path) -> int:
@@ -163,6 +178,9 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         restaurar(sd, biblioteca)
     print("Respaldando partidas en la PC...")
     respaldar(sd, biblioteca)
+    devueltas = devolver_vacias(sd, biblioteca)
+    if devueltas:
+        print(f"Devolviendo a la SD {devueltas} partida(s) que habían quedado vacías...")
 
     queridos = leer_juegos_tsv(generado / "juegos.tsv")
     carpetas = sorted(p.name for p in (generado / "roms").iterdir() if p.is_dir())

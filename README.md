@@ -56,7 +56,7 @@ Pasa si el stick se apaga mientras guarda una partida: la FAT queda cortada y es
 3. Rescata las dañadas: copia, desde donde empieza cada una en la SD, tantos bytes como dice su tamaño (en `rescate\`).
 4. Si `fsck.fat` encuentra daños de verdad, repara con `fsck.fat -a -w -f` (las cadenas sueltas quedan en `recuperado\`) y devuelve la etiqueta de fábrica. Los avisos que la SD de fábrica siempre tiene (etiqueta en blanco, marca de "no se desmontó bien", contador de libres) no cuentan como daño.
 
-Después corré Actualizar de nuevo.
+Después corré Actualizar de nuevo. Si una partida rescatada sirve, se pone en `C:\GameStick\biblioteca\partidas\` (con el mismo nombre): como en la SD quedó vacía (0 bytes), Actualizar la devuelve a la SD. Una partida vacía en la SD nunca reemplaza a la copia de la PC.
 
 ## Desarrollo
 

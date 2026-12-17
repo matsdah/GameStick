@@ -166,6 +166,26 @@ class TestCubeGM(unittest.TestCase):
         with self._ilegible("Crash.mcr"):
             self.assertEqual(cubegm.main(["respaldar", str(self.sd), str(self.bib)]), 9)
 
+    def test_partida_vacia_en_la_sd_no_pisa_la_de_la_pc(self):
+        # Después de reparar la SD, una partida cortada queda en 0 bytes: no es una partida nueva.
+        (self.sd / "cubegm/saves/PS/Crash.mcr").write_bytes(b"")
+        buena = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"partida rescatada")
+        cubegm.respaldar(self.sd, self.bib)
+        self.assertEqual(buena.read_bytes(), b"partida rescatada")
+        self.assertFalse((self.bib / "partidas-anteriores").exists())
+
+    def test_actualizar_devuelve_la_partida_si_en_la_sd_quedo_vacia(self):
+        (self.sd / "cubegm/saves/PS/Crash.mcr").write_bytes(b"")
+        crear(self.bib, "partidas/saves/PS/Crash.mcr", b"partida rescatada")
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "cubegm/saves/PS/Crash.mcr").read_bytes(), b"partida rescatada")
+        self.assertEqual((self.sd / "cubegm/states/PS/Crash.st0").read_bytes(), b"estado")   # las demás no se tocan
+
+    def test_partida_vacia_sin_copia_en_la_pc_queda_como_esta(self):
+        (self.sd / "cubegm/saves/PS/Crash.mcr").write_bytes(b"")
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "cubegm/saves/PS/Crash.mcr").read_bytes(), b"")
+
     def test_restaurar_compara_contenido(self):
         pc = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"PARTIDA")
         t = (self.sd / "cubegm/saves/PS/Crash.mcr").stat().st_mtime
