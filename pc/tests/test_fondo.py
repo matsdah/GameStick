@@ -385,6 +385,38 @@ class TestTextosDeIdioma(unittest.TestCase):
             self.assertEqual((z.read("menu.raw"), z.read("ui.cfg"), z.read("button1.raw")), (b"m", b"c", b"boton" * 100))
 
 
+def ui_res_con_palabra_juegos() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for carpeta in ("09es", "10es_mx", "07en"):
+            z.writestr(f"{carpeta}/GameNumber.raw", b"\xff\x10\x20\xff" * 104 * 32)
+            z.writestr(f"{carpeta}/Back0.raw", b"boton")
+        z.writestr("MenuBg.raw", b"fondo")
+    return a_cpd(buf.getvalue())
+
+
+class TestPalabraJuegos(unittest.TestCase):
+    def test_queda_transparente_en_todos_los_idiomas(self):
+        nuevo = fondo.sin_palabra_juegos(ui_res_con_palabra_juegos())
+        for carpeta in ("09es", "10es_mx", "07en"):
+            self.assertEqual(fondo.leer_de_cpd(nuevo, f"{carpeta}/GameNumber.raw"), bytes(4 * 104 * 32))
+            self.assertEqual(fondo.leer_de_cpd(nuevo, f"{carpeta}/Back0.raw"), b"boton")
+        self.assertEqual(fondo.leer_de_cpd(nuevo, "MenuBg.raw"), b"fondo")
+
+    def test_sin_la_palabra_no_cambia_nada(self):
+        self.assertEqual(fondo.sin_palabra_juegos(ui_res_con_iconos()), ui_res_con_iconos())
+
+    def test_actualizar_la_saca_de_la_sd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp) / "sd"
+            (sd / "cubegm").mkdir(parents=True)
+            (sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res_con_palabra_juegos())
+            self.assertEqual(fondo.actualizar_sd(sd, Path(tmp) / "fondo", Path(tmp) / "respaldo"), [])
+            en_sd = (sd / "cubegm" / "UI_Res.cpd").read_bytes()
+            self.assertEqual(fondo.leer_de_cpd(en_sd, "09es/GameNumber.raw"), bytes(4 * 104 * 32))
+            self.assertEqual((Path(tmp) / "respaldo" / "UI_Res.cpd").read_bytes(), ui_res_con_palabra_juegos())
+
+
 class TestEnLaSD(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

@@ -387,6 +387,18 @@ def textos_en_todos_los_idiomas(cpd: bytes) -> bytes:
     return reemplazar_varios_en_cpd(cpd, cambios) if cambios else cpd
 
 
+def sin_palabra_juegos(cpd: bytes) -> bytes:
+    """En UI_Res.cpd, deja transparente la palabra JUEGOS (<idioma>/GameNumber.raw, 104x32 ARGB que rkgame
+    dibuja con DrawIcon debajo del número de juegos de cada consola) en todos los idiomas."""
+    cambios = {}
+    for _, nombre, _, _ in _locales(cpd)[0]:
+        if nombre.rpartition("/")[2] == "GameNumber.raw":
+            transparente = bytes(len(leer_de_cpd(cpd, nombre)))
+            if leer_de_cpd(cpd, nombre) != transparente:
+                cambios[nombre] = transparente
+    return reemplazar_varios_en_cpd(cpd, cambios) if cambios else cpd
+
+
 # ---------- .cpd ----------
 
 def _nombre(datos, i, largo) -> str:
@@ -484,7 +496,7 @@ def actualizar_sd(sd: Path, imagenes: Path, respaldo: Path) -> list[str]:
     """Deja los fondos de la SD como piden las imágenes de la carpeta <imagenes> (o los de fábrica si no están).
 
     fondo.png y panel.png cambian la lista de juegos (ui_es.cpd, ui_mx.cpd); consolas.png, la pantalla
-    de consolas (UI_Res.cpd), igual que los íconos de <imagenes>/iconos, y donde además todos los idiomas quedan con los textos de Español (México). El original se guarda en <respaldo> la primera vez y siempre se parte de
+    de consolas (UI_Res.cpd), igual que los íconos de <imagenes>/iconos, y donde además todos los idiomas quedan con los textos de Español (México) y sin la palabra JUEGOS. El original se guarda en <respaldo> la primera vez y siempre se parte de
     esa copia. Devuelve avisos; si alguna imagen no sirve, no toca la SD."""
     sd, carpeta, respaldo = Path(sd), Path(imagenes), Path(respaldo)
     leidas = {}
@@ -500,8 +512,8 @@ def actualizar_sd(sd: Path, imagenes: Path, respaldo: Path) -> list[str]:
     iconos, avisos = leer_iconos(carpeta / ICONOS_CARPETA)
     lista = (lambda o: aplicar(o, imagen, fondo_img)) if imagen is not None or fondo_img is not None else None
     trabajos = [(nombre, lista) for nombre in IDIOMAS]
-    trabajos.append((UI_GENERAL, lambda o: textos_en_todos_los_idiomas(aplicar_iconos(
-        aplicar_consolas(o, consolas_img) if consolas_img is not None else o, iconos))))
+    trabajos.append((UI_GENERAL, lambda o: sin_palabra_juegos(textos_en_todos_los_idiomas(aplicar_iconos(
+        aplicar_consolas(o, consolas_img) if consolas_img is not None else o, iconos)))))
     for nombre, cambiar in trabajos:
         en_sd, copia = sd / "cubegm" / nombre, respaldo / nombre
         if not en_sd.is_file() or (cambiar is None and not copia.is_file()):

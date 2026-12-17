@@ -138,6 +138,20 @@ reescribe con cabecera mínima (PCM 16 bits mono 22050 Hz; los de fábrica son 8
 carpeta cubegm). Probado con setting.xml y chord.wav de fábrica: solo cambian los dos atributos `file`.
 Sin probar en la tele todavía.
 
+## Agregado 2026-12-17: sin "N JUEGOS" debajo de cada consola
+
+Pedido del usuario: sacar la numeración de la pantalla de consolas (la lista de juegos no tiene números: no hay
+formato ni dibujo para eso). En main_ui: `sprintf(StrTemp, "%d", GameNumber[i])` y `mui_outputxy_t` (texto,
+x ≈ 282 − ancho/2, y 669) en 0x413cf4, 0x41405c y 0x415ee8; después `DrawIcon` de `<idioma>/GameNumber.raw`
+(104×32, 32 bits con alfa en los 5 bits altos: la palabra JUEGOS, distinta en cada idioma). El "%d" es el mismo
+texto que usan otras pantallas (0x41b868…), así que no se toca: las tres `bal` se cambian por `nop` (el
+segmento de código va del byte 0 a 0x400000, así que el lugar en el archivo es dirección − 0x400000; el
+retardo y lo que sigue no usan el resultado). La palabra se deja transparente (ceros) en UI_Res.cpd.
+Primera modificación del programa en sí (aprobada por el usuario sabiendo el riesgo de que el stick lo
+revise): `programa.py` solo lo cambia si los 3 lugares tienen el código de fábrica o ya `nop`, guarda el
+original en respaldo/interfaz/rkgame. Probado sobre la copia de fábrica: cambian solo esos 12 bytes.
+Sin probar en la tele.
+
 ## Agregado 2026-12-17: música del menú
 
 rkgame (0x41fc14): si `<bgm file>` no está vacío abre `<work_path>/<file>`, lo carga entero (fseek/ftell/

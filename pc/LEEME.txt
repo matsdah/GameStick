@@ -60,6 +60,10 @@ carpeta un archivo llamado "sin sonido.txt". En sonidos\de fabrica quedan los so
 que trae el stick: podés copiar uno y renombrarlo boton1.wav. Sacá los archivos de la
 carpeta para volver al sonido de fábrica.
 
+Cantidad de juegos: Actualizar saca el número y la palabra JUEGOS que aparecían
+debajo de cada consola. Para eso cambia 3 instrucciones del programa del menú; el
+original queda en C:\GameStick\respaldo\interfaz\rkgame.
+
 Música del menú: poné una canción (MP3, M4A, WMA o WAV) en la carpeta musica y
 suena de fondo en el menú y vuelve a empezar cuando termina. Se pasa a MP3 liviano
 (unos 600 KB por minuto), así que puede durar lo que quieras. Si hay varias se usa la

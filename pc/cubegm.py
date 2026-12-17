@@ -27,6 +27,7 @@ import zipfile
 from pathlib import Path
 
 import fondo
+import programa
 import sonido
 
 CARPETAS_PARTIDAS = ["saves", "states"]
@@ -208,6 +209,9 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         print(f"  Aviso: {aviso}")
     print("Dejando el menú solo en Español (México)...")
     for aviso in fondo.fijar_idioma_sd(sd, biblioteca.parent / "respaldo" / "interfaz"):
+        print(f"  Aviso: {aviso}")
+    print("Sacando el número de juegos de la pantalla de consolas...")
+    for aviso in programa.actualizar_sd(sd, biblioteca.parent / "respaldo" / "interfaz"):
         print(f"  Aviso: {aviso}")
     print("Revisando el sonido de los botones...")
     for aviso in sonido.actualizar_sd(sd, biblioteca / "sonidos", biblioteca.parent / "respaldo" / "interfaz"):

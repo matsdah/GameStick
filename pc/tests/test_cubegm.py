@@ -87,6 +87,13 @@ class TestCubeGM(unittest.TestCase):
         self.assertIn(b'file="gs_boton1.wav"', (self.sd / "cubegm/setting.xml").read_bytes())
         self.assertTrue((self.sd / "cubegm/gs_boton1.wav").is_file())
 
+    def test_sincronizar_saca_el_numero_de_juegos(self):
+        from test_programa import rkgame_de_fabrica
+        import programa
+        crear(self.sd, "cubegm/rkgame", rkgame_de_fabrica())
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "cubegm/rkgame").read_bytes(), programa.sin_numero(rkgame_de_fabrica()))
+
     def test_sincronizar_pone_la_musica_convertida(self):
         from test_fondo import SETTING_FABRICA
         from test_sonido import mp3
