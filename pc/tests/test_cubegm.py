@@ -71,6 +71,13 @@ class TestCubeGM(unittest.TestCase):
         self.assertNotEqual((self.sd / "cubegm/ui_mx.cpd").read_bytes(), fabrica)
         self.assertEqual((self.bib.parent / "respaldo/interfaz/ui_mx.cpd").read_bytes(), fabrica)
 
+    def test_sincronizar_deja_un_solo_idioma(self):
+        from test_fondo import SETTING_FABRICA
+        crear(self.sd, "cubegm/setting.xml", SETTING_FABRICA)
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertEqual((self.sd / "cubegm/setting.xml").read_bytes().count(b"<ui"), 1)
+        self.assertEqual((self.bib.parent / "respaldo/interfaz/setting.xml").read_bytes(), SETTING_FABRICA)
+
     FILEINFO_FABRICA = ("20457,0,561,19,13,975,65,81,102,18,20,482,290,3935,1703,1072,1792,860,548,511,802,263,"
                         "1701,81,15")
 

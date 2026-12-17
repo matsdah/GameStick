@@ -41,6 +41,9 @@ fondo\panel.png, en ese lugar se ve tu imagen (centrada, sin deformarse; lo que
 sobra queda difuminado). Ideal: PNG de unos 576 x 104. Para volver al fondo de
 fábrica, borrá panel.png. En los dos casos, repetí los pasos 3 a 5.
 
+Idioma: Actualizar deja el menú solo en Español (México). En Configuración >
+Idioma aparece únicamente ese idioma.
+
 Carpetas:
   juegos\              tus ROMs, una carpeta por consola
   portadas\            portadas PNG, una carpeta por consola

@@ -270,6 +270,73 @@ class TestConsolas(unittest.TestCase):
         self.assertEqual(fondo.leer_de_cpd(self.nuevo, "Big/psx.raw"), b"icono" * 50)
 
 
+SETTING_FABRICA = ('<?xml version="1.0" encoding="utf-8" ?> <autorun file="" driver="" /> '
+                   '<defaultlanguage>6</defaultlanguage>\n<displayfps>0</displayfps> <autorestore>01</autorestore> '
+                   '<config\nlanguage="9" volume="8" /> <ui name="00 ARABIC" filename="ui_ar.cpd"\ngamelist="0" /> '
+                   '<ui name="08 ESPANOL" filename="ui_es.cpd" gamelist="0" /> <ui\n'
+                   'name="09 ESPANOL MEXICANO" filename="ui_mx.cpd" gamelist="0" /> <ui name="סיברית 13"\n'
+                   'filename="ui_he.cpd" gamelist="0" /> <ui name="29 简体中文"\nfilename="ui_cn.cpd" gamelist="1" /> '
+                   '<sound> <bgm file="" /> <effect0\nfile="Button1.wav" /> <effect1 file="Button1.wav" /> </sound>\n'
+                   ).encode("utf-8")
+MEXICANO = b'<ui\nname="09 ESPANOL MEXICANO" filename="ui_mx.cpd" gamelist="0" />'
+
+
+class TestUnSoloIdioma(unittest.TestCase):
+    def test_deja_solo_espanol_mexicano_y_lo_elige(self):
+        xml = fondo.un_solo_idioma(SETTING_FABRICA)
+        self.assertEqual(xml.count(b"<ui"), 1)
+        self.assertIn(MEXICANO, xml)
+        self.assertIn(b'language="0" volume="8"', xml)                  # el único de la lista
+        self.assertIn(b"<defaultlanguage>0</defaultlanguage>", xml)     # y el que vuelve al restablecer
+        self.assertIn(b'<effect1 file="Button1.wav" /> </sound>', xml)  # lo demás queda igual
+        self.assertIn(b"<autorestore>01</autorestore>", xml)
+
+    def test_dos_veces_da_lo_mismo(self):
+        una = fondo.un_solo_idioma(SETTING_FABRICA)
+        self.assertEqual(fondo.un_solo_idioma(una), una)
+
+    def test_sin_espanol_mexicano_da_error(self):
+        with self.assertRaises(fondo.FormatoInvalido):
+            fondo.un_solo_idioma(b'<config language="0" /> <ui name="06 ENGLISH US" filename="ui_en.cpd" />')
+
+
+def ui_res_con_idiomas() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for carpeta, texto in (("01ar", b"arabe"), ("07en", b"ingles"), ("10es_mx", b"mexicano")):
+            z.writestr(carpeta + "/", b"")
+            z.writestr(f"{carpeta}/Title_Menu.raw", texto * 100)
+            z.writestr(f"{carpeta}/FootMain.raw", texto * 50)
+        z.writestr("07en/SoloIngles.raw", b"solo")
+        z.writestr("Big/psx.raw", b"icono" * 50)
+        z.writestr("MenuBg.raw", b"fondo")
+    return a_cpd(buf.getvalue())
+
+
+class TestTextosDeIdioma(unittest.TestCase):
+    def test_todos_los_idiomas_quedan_en_espanol_mexicano(self):
+        original = ui_res_con_idiomas()
+        with de_cpd(fondo.textos_en_todos_los_idiomas(original)) as z, de_cpd(original) as o:
+            self.assertEqual(z.namelist(), o.namelist())
+            self.assertIsNone(z.testzip())
+            for carpeta in ("01ar", "07en", "10es_mx"):
+                self.assertEqual(z.read(f"{carpeta}/Title_Menu.raw"), b"mexicano" * 100)
+                self.assertEqual(z.read(f"{carpeta}/FootMain.raw"), b"mexicano" * 50)
+            self.assertEqual(z.read("07en/SoloIngles.raw"), b"solo")   # sin equivalente: queda
+            self.assertEqual(z.read("Big/psx.raw"), b"icono" * 50)
+            self.assertEqual(z.read("MenuBg.raw"), b"fondo")
+
+    def test_sin_carpeta_mexicana_no_cambia_nada(self):
+        original = ui_res_de_fabrica()
+        self.assertEqual(fondo.textos_en_todos_los_idiomas(original), original)
+
+    def test_varios_cambios_de_una_vez(self):
+        nuevo = fondo.reemplazar_varios_en_cpd(cpd_de_fabrica(b"viejo"), {"menu.raw": b"m", "ui.cfg": b"c"})
+        with de_cpd(nuevo) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual((z.read("menu.raw"), z.read("ui.cfg"), z.read("button1.raw")), (b"m", b"c", b"boton" * 100))
+
+
 class TestEnLaSD(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -348,6 +415,41 @@ class TestEnLaSD(unittest.TestCase):
         self.assertEqual(len(avisos), 1)
         self.assertIn("consolas", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_ui_res_queda_en_espanol_mexicano_en_todos_los_idiomas(self):
+        ui_res = ui_res_con_idiomas()
+        (self.sd / "cubegm" / "UI_Res.cpd").write_bytes(ui_res)
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])
+        self.assertEqual(fondo.leer_de_cpd((self.sd / "cubegm" / "UI_Res.cpd").read_bytes(), "01ar/Title_Menu.raw"),
+                         b"mexicano" * 100)
+        self.assertEqual((self.respaldo / "UI_Res.cpd").read_bytes(), ui_res)
+
+    def test_setting_xml_queda_con_un_solo_idioma(self):
+        (self.sd / "cubegm" / "setting.xml").write_bytes(SETTING_FABRICA)
+        self.assertEqual(fondo.fijar_idioma_sd(self.sd, self.respaldo), [])
+        en_sd = (self.sd / "cubegm" / "setting.xml").read_bytes()
+        self.assertEqual(en_sd.count(b"<ui"), 1)
+        self.assertEqual((self.respaldo / "setting.xml").read_bytes(), SETTING_FABRICA)
+
+    def test_setting_xml_conserva_lo_que_cambia_el_stick(self):
+        (self.sd / "cubegm" / "setting.xml").write_bytes(SETTING_FABRICA)
+        fondo.fijar_idioma_sd(self.sd, self.respaldo)
+        con_volumen = (self.sd / "cubegm" / "setting.xml").read_bytes().replace(b'volume="8"', b'volume="3"')
+        (self.sd / "cubegm" / "setting.xml").write_bytes(con_volumen)
+        fondo.fijar_idioma_sd(self.sd, self.respaldo)
+        self.assertEqual((self.sd / "cubegm" / "setting.xml").read_bytes(), con_volumen)
+        self.assertEqual((self.respaldo / "setting.xml").read_bytes(), SETTING_FABRICA)
+
+    def test_setting_xml_sin_espanol_mexicano_avisa_y_no_lo_toca(self):
+        raro = b'<config language="0" /> <ui name="06 ENGLISH US" filename="ui_en.cpd" />'
+        (self.sd / "cubegm" / "setting.xml").write_bytes(raro)
+        avisos = fondo.fijar_idioma_sd(self.sd, self.respaldo)
+        self.assertEqual(len(avisos), 1)
+        self.assertEqual((self.sd / "cubegm" / "setting.xml").read_bytes(), raro)
+
+    def test_sin_setting_xml_no_lo_crea(self):
+        self.assertEqual(fondo.fijar_idioma_sd(self.sd, self.respaldo), [])
+        self.assertFalse((self.sd / "cubegm" / "setting.xml").exists())
 
     def test_sin_imagen_y_sin_respaldo_no_hace_nada(self):
         self.assertEqual(fondo.actualizar_sd(self.sd, self.bib / "fondo", self.respaldo), [])

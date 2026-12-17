@@ -124,4 +124,18 @@ carpeta en el orden del menú (arcade, fbneo, mame, atari2600, atari5200, atari7
 cps2, cps3, pcengine, nes, nesh, gb, sfc, snes, gbc, gba, genesis, gamegear, megadrive, ngpc, psx);
 los números de fábrica coinciden con su root.dat. Actualizar lo reescribe contando las líneas de
 `fileinfo.001` del root.dat generado, conserva el número de favoritos y guarda el original en
-`respaldo/interfaz/fileinfo`. Objetivo: que el menú oculte las consolas sin juegos (a confirmar en la tele).
+`respaldo/interfaz/fileinfo`. Objetivo: que el menú oculte las consolas sin juegos. Resultado en la tele:
+no las oculta (las cantidades quedan igual, no molestan). Ocultarlas borrando sus carpetas de `roms/` quedó
+para más adelante, a pedido del usuario.
+
+## Agregado 2026-12-17: un solo idioma (Español México)
+
+- `cubegm/setting.xml` (lo escribe el stick: volumen, idioma elegido, etc.) tiene la lista de idiomas
+  como `<ui name="09 ESPANOL MEXICANO" filename="ui_mx.cpd" gamelist="0" />`, el elegido en
+  `<config language="N">` y el de fábrica en `<defaultlanguage>`. Actualizar deja solo la entrada de
+  `ui_mx.cpd` y pone los dos índices en 0, partiendo del archivo de la SD (conserva lo que cambió el
+  stick). Sin esa entrada no toca nada y avisa.
+- rkgame elige la carpeta de textos de `UI_Res.cpd` (`01ar` … `31tw`) con una tabla interna por índice que
+  no pudimos leer; por eso todos los archivos de esas carpetas se reemplazan por los de `10es_mx`
+  (651 archivos, misma lista de nombres). Así, sea cual sea el índice, los textos salen en Español (México).
+- El botón Idioma de la configuración queda (está dentro de rkgame). Originales en `respaldo/interfaz/`.

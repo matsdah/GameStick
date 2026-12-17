@@ -21,7 +21,9 @@ La SD no se puede abrir desde Windows: el sistema de fábrica deja mezclado a pr
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
-Actualizar también escribe en `cubegm\fileinfo` la cantidad de juegos de cada consola (el original queda en `C:\GameStick\respaldo\interfaz\`). Con los números de fábrica el menú mostraba todas las consolas; con los reales, las que no tienen juegos deberían ocultarse.
+Actualizar también escribe en `cubegm\fileinfo` la cantidad de juegos de cada consola (el original queda en `C:\GameStick\respaldo\interfaz\`). El menú igual muestra todas las consolas, tengan o no juegos (probado en la tele).
+
+Actualizar deja el menú solo en Español (México): en `cubegm\setting.xml` la lista de idiomas queda con ese único idioma, y en `cubegm\UI_Res.cpd` los textos de los demás idiomas se reemplazan por los de Español (México), por si el menú cargara otro. Los originales quedan en `C:\GameStick\respaldo\interfaz\`.
 
 ## Fondo propio en la lista de juegos
 

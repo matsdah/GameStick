@@ -8,7 +8,9 @@ Uso:
 Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
 
 - Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, en cubegm/fileinfo (cantidad de
-  juegos por consola) y en cubegm/ui_es.cpd, ui_mx.cpd y UI_Res.cpd si hay imágenes en <biblioteca>/fondo (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
+  juegos por consola), en cubegm/ui_es.cpd, ui_mx.cpd y UI_Res.cpd (fondos propios y textos en
+  Español (México)) y en cubegm/setting.xml (un solo idioma). Ver fondo.py; el original queda en
+  <biblioteca>/../respaldo/interfaz.
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
   lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
 """
@@ -157,6 +159,9 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
     escribir_fileinfo(sd, generado / "roms" / "root.dat", biblioteca.parent / "respaldo" / "interfaz")
     print("Revisando el fondo del menú...")
     for aviso in fondo.actualizar_sd(sd, generado / "fondo", biblioteca.parent / "respaldo" / "interfaz"):
+        print(f"  Aviso: {aviso}")
+    print("Dejando el menú solo en Español (México)...")
+    for aviso in fondo.fijar_idioma_sd(sd, biblioteca.parent / "respaldo" / "interfaz"):
         print(f"  Aviso: {aviso}")
 
 
