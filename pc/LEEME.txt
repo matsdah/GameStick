@@ -60,6 +60,12 @@ carpeta un archivo llamado "sin sonido.txt". En sonidos\de fabrica quedan los so
 que trae el stick: podés copiar uno y renombrarlo boton1.wav. Sacá los archivos de la
 carpeta para volver al sonido de fábrica.
 
+Música del menú: poné una canción (MP3, M4A, WMA o WAV) en la carpeta musica y
+suena de fondo en el menú. Hasta 5 minutos: si dura más, se corta ahí con un final
+suave. Si hay varias se usa la primera por nombre. En musica\de fabrica queda la
+canción que trae el stick (Back in the City): copiala a musica para usarla. Sacá la
+canción de la carpeta para volver al menú sin música.
+
 Idioma: Actualizar deja el menú solo en Español (México). En Configuración >
 Idioma aparece únicamente ese idioma.
 
@@ -71,6 +77,7 @@ Carpetas:
   fondo\               fondo.png, consolas.png y panel.png: tus imágenes para el menú (opcionales)
   iconos\              íconos propios de las consolas, por ejemplo psx.png (opcionales)
   sonidos\             boton1.wav y boton2.wav: sonido de los botones del menú (opcionales)
+  musica\              una canción para el fondo del menú (opcional)
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.

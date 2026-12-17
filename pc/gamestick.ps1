@@ -134,6 +134,55 @@ function Convert-ImagenesMenu([string]$biblioteca, [string]$generado) {
     return $avisos
 }
 
+function Convert-MusicaMenu([string]$biblioteca, [string]$generado) {
+    # La canción de <biblioteca>\musica (MP3, M4A, WMA, WAV...) se pasa con el conversor de audio de
+    # Windows (Media Foundation) a WAV PCM 16 bits estéreo 22050 Hz en <generado>\musica\musica.wav, que es
+    # lo que el menú toca; Ubuntu le saca la cabecera y la corta. Si hay varias se usa la primera por
+    # nombre. Si no se puede convertir, no se pasa nada (el menú queda sin música). Devuelve los avisos.
+    $salida = Join-Path $generado 'musica'
+    if (Test-Path -LiteralPath $salida) { Remove-Item -LiteralPath $salida -Recurse -Force }
+    $carpeta = Join-Path $biblioteca 'musica'
+    if (-not (Test-Path -LiteralPath $carpeta)) { return @() }
+    $extensiones = @('.mp3', '.m4a', '.aac', '.wma', '.wav', '.flac')
+    $canciones = @(Get-ChildItem -LiteralPath $carpeta -File | Where-Object { $extensiones -contains $_.Extension.ToLower() } |
+        Sort-Object Name)
+    if ($canciones.Count -eq 0) { return @() }
+    $avisos = @()
+    $cancion = $canciones[0]
+    if ($canciones.Count -gt 1) {
+        $avisos += "Hay $($canciones.Count) canciones en la carpeta musica: se usa $($cancion.Name) (el menú toca una sola)."
+    }
+    New-Item -ItemType Directory -Force $salida | Out-Null
+    $destino = Join-Path $salida 'musica.wav'
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
+        $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+        $null = [Windows.Media.Transcoding.MediaTranscoder, Windows.Media.Transcoding, ContentType = WindowsRuntime]
+        $null = [Windows.Media.MediaProperties.MediaEncodingProfile, Windows.Media.MediaProperties, ContentType = WindowsRuntime]
+        $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }
+        $esperar = {
+            param($op, [type]$tipo, [string]$interfaz)
+            $m = ($asTask | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq $interfaz }).MakeGenericMethod($tipo)
+            $t = $m.Invoke($null, @($op)); $t.Wait(-1) | Out-Null
+            if ($interfaz -eq 'IAsyncOperation`1') { $t.Result }
+        }
+        $entrada = & $esperar ([Windows.Storage.StorageFile]::GetFileFromPathAsync($cancion.FullName)) ([Windows.Storage.StorageFile]) 'IAsyncOperation`1'
+        $dir = & $esperar ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync((Resolve-Path -LiteralPath $salida).Path)) ([Windows.Storage.StorageFolder]) 'IAsyncOperation`1'
+        $archivo = & $esperar ($dir.CreateFileAsync('musica.wav', [Windows.Storage.CreationCollisionOption]::ReplaceExisting)) ([Windows.Storage.StorageFile]) 'IAsyncOperation`1'
+        $perfil = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateWav([Windows.Media.MediaProperties.AudioEncodingQuality]::High)
+        $perfil.Audio.SampleRate = 22050; $perfil.Audio.ChannelCount = 2; $perfil.Audio.BitsPerSample = 16
+        $perfil.Audio.Bitrate = 22050 * 2 * 16
+        $conversor = New-Object Windows.Media.Transcoding.MediaTranscoder
+        $prep = & $esperar ($conversor.PrepareFileTranscodeAsync($entrada, $archivo, $perfil)) ([Windows.Media.Transcoding.PrepareTranscodeResult]) 'IAsyncOperation`1'
+        if (-not $prep.CanTranscode) { throw "Windows no la puede leer ($($prep.FailureReason))" }
+        & $esperar ($prep.TranscodeAsync()) ([double]) 'IAsyncActionWithProgress`1'
+    } catch {
+        if (Test-Path -LiteralPath $destino) { Remove-Item -LiteralPath $destino -Force }
+        $avisos += "No se pudo convertir la canción musica\$($cancion.Name): el menú queda sin música. Probá pasarla a WAV."
+    }
+    return $avisos
+}
+
 function Invoke-Wsl {
     # Ejecuta un comando como root en Ubuntu sin pasar por un shell (los argumentos llegan tal cual).
     & wsl.exe -d $Distro -u root -e @args | Out-Host
@@ -233,6 +282,7 @@ function Invoke-GameStick {
         $genWsl = ConvertTo-RutaWsl $generado
         if ($Modo -in 'Actualizar', 'Reinstalar') {
             foreach ($aviso in @(Convert-ImagenesMenu $biblioteca $generado)) { Write-Host "  Aviso: $aviso" -ForegroundColor Yellow }
+            foreach ($aviso in @(Convert-MusicaMenu $biblioteca $generado)) { Write-Host "  Aviso: $aviso" -ForegroundColor Yellow }
         }
         $scripts = ConvertTo-RutaWsl "$Raiz\imagen"
 

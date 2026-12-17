@@ -87,6 +87,14 @@ class TestCubeGM(unittest.TestCase):
         self.assertIn(b'file="gs_boton1.wav"', (self.sd / "cubegm/setting.xml").read_bytes())
         self.assertTrue((self.sd / "cubegm/gs_boton1.wav").is_file())
 
+    def test_sincronizar_pone_la_musica_convertida(self):
+        from test_fondo import SETTING_FABRICA
+        from test_sonido import estereo
+        crear(self.sd, "cubegm/setting.xml", SETTING_FABRICA)
+        crear(self.gen, "musica/musica.wav", estereo(1))
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertIn(b'<bgm file="gs_musica.pcm"', (self.sd / "cubegm/setting.xml").read_bytes())
+
     FILEINFO_FABRICA = ("20457,0,561,19,13,975,65,81,102,18,20,482,290,3935,1703,1072,1792,860,548,511,802,263,"
                         "1701,81,15")
 

@@ -10,8 +10,8 @@ no se puede leer (sistema de archivos dañado: respalda las demás y no cambia n
 
 - Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, en cubegm/fileinfo (cantidad de
   juegos por consola), en cubegm/ui_es.cpd, ui_mx.cpd y UI_Res.cpd (fondos propios y textos en
-  Español (México)), en cubegm/setting.xml (un solo idioma y sonido de los botones) y en
-  cubegm/gs_*.wav (sonidos propios). Ver fondo.py y sonido.py; el original queda en
+  Español (México)), en cubegm/setting.xml (un solo idioma, sonido de los botones y música) y en
+  cubegm/gs_*.wav / gs_musica.pcm (sonidos y música propios). Ver fondo.py y sonido.py; el original queda en
   <biblioteca>/../respaldo/interfaz.
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
   lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
@@ -211,6 +211,10 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         print(f"  Aviso: {aviso}")
     print("Revisando el sonido de los botones...")
     for aviso in sonido.actualizar_sd(sd, biblioteca / "sonidos", biblioteca.parent / "respaldo" / "interfaz"):
+        print(f"  Aviso: {aviso}")
+    print("Revisando la música del menú...")
+    for aviso in sonido.actualizar_musica_sd(sd, generado / "musica" / "musica.wav", biblioteca / "musica",
+                                             biblioteca.parent / "respaldo" / "interfaz"):
         print(f"  Aviso: {aviso}")
 
 

@@ -11,6 +11,11 @@ En <biblioteca>/sonidos:
 - sin nada: de fábrica (Button1.wav en los dos).
 En la SD se escriben cubegm/gs_boton1.wav, gs_boton2.wav o gs_silencio.wav (y se borran los que sobran).
 La primera vez deja en <biblioteca>/sonidos/de fabrica una copia de los sonidos que trae el stick.
+
+Música del menú: <bgm file="" /> en setting.xml. rkgame carga el archivo entero en memoria y lo toca como
+PCM crudo de 16 bits, estéreo, 22050 Hz, sin cabecera (valores fijos al cargarlo: 0x41fcf8). Windows
+(gamestick.ps1) pasa la canción de <biblioteca>/musica a WAV en ese formato; acá se le saca la cabecera,
+se corta a MUSICA_MAXIMO segundos con un final suave y se copia a cubegm/gs_musica.pcm.
 Solo usa la biblioteca estándar (corre en Ubuntu).
 """
 from __future__ import annotations
@@ -19,6 +24,7 @@ import os
 import re
 import shutil
 import struct
+from array import array
 from pathlib import Path
 
 HZ = 22050
@@ -31,6 +37,13 @@ SILENCIO = "gs_silencio.wav"
 PROPIOS = {"boton1": "gs_boton1.wav", "boton2": "gs_boton2.wav"}
 DE_AUDIO = {".wav", ".mp3", ".ogg", ".m4a", ".wma", ".flac", ".aac", ".opus", ".aiff", ".aif"}
 
+HZ_MUSICA = 22050
+MUSICA_MAXIMO = 300                     # segundos (≈26 MB): el menú carga la canción entera en memoria
+FUNDIDO = 3.0                           # segundos del final suave cuando se corta
+MUSICA = "gs_musica.pcm"
+CARPETA_MUSICA_FABRICA = "de fabrica"
+
+_BGM = re.compile(rb'(<bgm\b[^>]*?\bfile=")([^"]*)(")')
 _EFECTO = re.compile(rb'(<effect([01])\b[^>]*?\bfile=")([^"]*)(")')
 
 
@@ -40,8 +53,8 @@ class SonidoInvalido(Exception):
 
 # ---------- WAV ----------
 
-def leer_wav(datos: bytes) -> tuple[int, list[float]]:
-    """Devuelve (Hz, muestras en mono entre -1 y 1). Acepta PCM de 8, 16, 24 o 32 bits y flotante."""
+def _wav(datos: bytes) -> tuple[int, int, int, int, bytes]:
+    """(formato, canales, Hz, bits, datos crudos) de un WAV, recorriendo sus bloques."""
     if len(datos) < 12 or datos[:4] != b"RIFF" or datos[8:12] != b"WAVE":
         raise SonidoInvalido("no es un archivo WAV")
     i, fmt, crudo = 12, None, None
@@ -61,6 +74,11 @@ def leer_wav(datos: bytes) -> tuple[int, list[float]]:
     formato, canales, hz, _, _, bits = fmt
     if canales < 1 or hz < 1000:
         raise SonidoInvalido("el WAV está dañado")
+    return formato, canales, hz, bits, crudo
+
+
+def _valores(formato: int, bits: int, crudo: bytes) -> list[float]:
+    """Muestras entre -1 y 1, intercaladas por canal."""
     if formato == 1 and bits in (8, 16, 24, 32):
         ancho = bits // 8
         n = len(crudo) // ancho
@@ -77,6 +95,13 @@ def leer_wav(datos: bytes) -> tuple[int, list[float]]:
         valores = list(struct.unpack(f"<{n}{'f' if bits == 32 else 'd'}", crudo[:n * bits // 8]))
     else:
         raise SonidoInvalido("el WAV está comprimido (guardalo como WAV PCM)")
+    return valores
+
+
+def leer_wav(datos: bytes) -> tuple[int, list[float]]:
+    """Devuelve (Hz, muestras en mono entre -1 y 1). Acepta PCM de 8, 16, 24 o 32 bits y flotante."""
+    formato, canales, hz, bits, crudo = _wav(datos)
+    valores = _valores(formato, bits, crudo)
     cuadros = len(valores) // canales
     if cuadros == 0:
         raise SonidoInvalido("el WAV no tiene sonido")
@@ -100,6 +125,51 @@ def a_wav_stick(hz: int, muestras: list[float]) -> bytes:
             + b"data" + struct.pack("<I", len(datos)) + datos)
 
 
+def _remuestrear(muestras: list[float], hz: int, n: int) -> list[float]:
+    salida, ultimo = [], len(muestras) - 1
+    for k in range(n):
+        pos = k * hz / HZ_MUSICA
+        i = min(int(pos), ultimo)
+        j = min(i + 1, ultimo)
+        salida.append(muestras[i] + (muestras[j] - muestras[i]) * (pos - i))
+    return salida
+
+
+def a_pcm_musica(datos: bytes) -> tuple[bytes, float]:
+    """Pasa un WAV a lo que toca el menú (PCM 16 bits estéreo HZ_MUSICA sin cabecera), cortado a
+    MUSICA_MAXIMO segundos con un final suave. Devuelve (pcm, duración original en segundos)."""
+    formato, canales, hz, bits, crudo = _wav(datos)
+    maximo = HZ_MUSICA * MUSICA_MAXIMO
+    if (formato, canales, hz, bits) == (1, 2, HZ_MUSICA, 16):
+        cuadros = len(crudo) // 4
+        if cuadros == 0:
+            raise SonidoInvalido("el WAV no tiene sonido")
+        segundos = cuadros / HZ_MUSICA
+        muestras = array("h", crudo[:4 * min(cuadros, maximo)])
+    else:
+        valores = _valores(formato, bits, crudo)
+        cuadros = len(valores) // canales
+        if cuadros == 0:
+            raise SonidoInvalido("el WAV no tiene sonido")
+        segundos = cuadros / hz
+        n = min(maximo, max(1, round(cuadros * HZ_MUSICA / hz)))
+        izq = valores[0:cuadros * canales:canales]
+        der = valores[1:cuadros * canales:canales] if canales > 1 else izq
+        muestras = array("h")
+        for a, b in zip(_remuestrear(izq, hz, n), _remuestrear(der, hz, n)):
+            muestras.append(max(-32768, min(32767, round(a * 32768))))
+            muestras.append(max(-32768, min(32767, round(b * 32768))))
+    if segundos > MUSICA_MAXIMO:                      # se cortó: final suave
+        fundido = int(HZ_MUSICA * FUNDIDO)
+        total = len(muestras) // 2
+        for k in range(fundido):
+            factor = 1 - (k + 1) / fundido
+            c = total - fundido + k
+            muestras[2 * c] = round(muestras[2 * c] * factor)
+            muestras[2 * c + 1] = round(muestras[2 * c + 1] * factor)
+    return muestras.tobytes(), segundos
+
+
 def silencio() -> bytes:
     return a_wav_stick(HZ, [0.0] * (HZ // 20))
 
@@ -119,6 +189,18 @@ def elegir_sonidos(xml: bytes, efecto0: str, efecto1: str) -> bytes | None:
         return None
     nombres = {b"0": efecto0.encode(), b"1": efecto1.encode()}
     return _EFECTO.sub(lambda m: m.group(1) + nombres[m.group(2)] + m.group(4), xml)
+
+
+def musica_elegida(xml: bytes) -> str | None:
+    m = _BGM.search(xml)
+    return m.group(2).decode("utf-8", "replace") if m else None
+
+
+def elegir_musica(xml: bytes, nombre: str) -> bytes | None:
+    """Pone ese archivo en <bgm file>. None si setting.xml no lo tiene."""
+    if _BGM.search(xml) is None:
+        return None
+    return _BGM.sub(lambda m: m.group(1) + nombre.encode() + m.group(3), xml, count=1)
 
 
 # ---------- en la SD ----------
@@ -200,4 +282,49 @@ def actualizar_sd(sd: Path, sonidos: Path, respaldo: Path) -> list[str]:
     for nombre in (SILENCIO, *PROPIOS.values()):
         if nombre not in escribir and (cubegm / nombre).is_file():
             (cubegm / nombre).unlink()
+    return avisos
+
+
+def actualizar_musica_sd(sd: Path, convertida: Path, musica: Path, respaldo: Path) -> list[str]:
+    """Pone en el menú la canción <convertida> (el WAV que armó Windows) o lo deja sin música si no está.
+    La primera vez deja en <musica>/de fabrica la canción que trae el stick. Devuelve avisos."""
+    cubegm, convertida, musica, respaldo = Path(sd) / "cubegm", Path(convertida), Path(musica), Path(respaldo)
+    avisos: list[str] = []
+    copias = musica / CARPETA_MUSICA_FABRICA
+    if musica.is_dir() and not copias.exists():
+        de_fabrica = sorted(p for p in cubegm.glob("*.mp3") if p.is_file())
+        if de_fabrica:
+            copias.mkdir()
+            for p in de_fabrica:
+                shutil.copyfile(p, copias / p.name)
+
+    pcm = None
+    if convertida.is_file():
+        try:
+            pcm, segundos = a_pcm_musica(convertida.read_bytes())
+        except SonidoInvalido as e:
+            avisos.append(f"No se pudo usar la canción del menú: {e}. El menú queda sin música.")
+        else:
+            if segundos > MUSICA_MAXIMO + 0.5:
+                total = round(segundos)
+                avisos.append(f"La canción dura {total // 60}:{total % 60:02d}: se cortó en "
+                              f"{MUSICA_MAXIMO // 60}:{MUSICA_MAXIMO % 60:02d} con un final suave.")
+
+    configuracion = cubegm / CONFIGURACION
+    xml = configuracion.read_bytes() if configuracion.is_file() else None
+    nuevo = elegir_musica(xml, MUSICA if pcm is not None else "") if xml is not None else None
+    if nuevo is None:
+        if pcm is not None:
+            avisos.append("La configuración del menú no tiene lugar para música: queda sin música.")
+        return avisos
+    copia = respaldo / CONFIGURACION
+    if not copia.is_file():
+        copia.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(configuracion, copia)
+    if pcm is not None:
+        _escribir(cubegm / MUSICA, pcm)
+    if nuevo != xml:
+        _escribir(configuracion, nuevo)
+    if pcm is None and (cubegm / MUSICA).is_file():
+        (cubegm / MUSICA).unlink()
     return avisos

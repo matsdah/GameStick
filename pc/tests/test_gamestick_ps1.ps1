@@ -106,6 +106,41 @@ Test-Caso 'un ícono roto avisa y no se pasa' {
     -not (Test-Path "$tmpImg\gen\fondo\iconos\snes.png") -and ($avisosIco -join ' ') -like '*iconos\snes.jpg*'
 }
 Test-Caso 'los archivos que no son imágenes se ignoran' { @(Get-ChildItem "$tmpImg\gen\fondo\iconos").Count -eq 3 -and @($avisosIco -like '*iconos*').Count -eq 1 }
+function New-WavPrueba([string]$ruta, [int]$hz, [int]$segundos) {
+    # WAV mono 16 bits con un tono, para probar el conversor de Windows
+    $n = $hz * $segundos; $ms = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $ms
+    $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36 + 2 * $n)); $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+    $w.Write([int]16); $w.Write([int16]1); $w.Write([int16]1); $w.Write([int]$hz); $w.Write([int](2 * $hz)); $w.Write([int16]2); $w.Write([int16]16)
+    $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write([int](2 * $n))
+    for ($k = 0; $k -lt $n; $k++) { $w.Write([int16](8000 * [Math]::Sin($k / 8))) }
+    $w.Flush(); [IO.File]::WriteAllBytes($ruta, $ms.ToArray()); $w.Dispose()
+}
+function Get-FormatoWav([string]$ruta) {
+    $b = [IO.File]::ReadAllBytes($ruta); $i = 12
+    while ($i + 8 -le $b.Length) {
+        $tipo = [Text.Encoding]::ASCII.GetString($b, $i, 4); $largo = [BitConverter]::ToInt32($b, $i + 4)
+        if ($tipo -eq 'fmt ') { return '{0}c {1}hz {2}b' -f [BitConverter]::ToInt16($b, $i + 10), [BitConverter]::ToInt32($b, $i + 12), [BitConverter]::ToInt16($b, $i + 22) }
+        $i += 8 + $largo + ($largo -band 1)
+    }
+    return 'sin formato'
+}
+New-Item -ItemType Directory -Force "$tmpImg\bib\musica\de fabrica" | Out-Null
+$avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'sin canción no se arma nada' { -not (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 0 }
+New-WavPrueba "$tmpImg\bib\musica\cancion.wav" 44100 2
+New-WavPrueba "$tmpImg\bib\musica\de fabrica\otra.wav" 44100 1
+$avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'la canción se pasa a WAV estéreo de 22050 Hz' { (Get-FormatoWav "$tmpImg\gen\musica\musica.wav") -eq '2c 22050hz 16b' -and $avisosMus.Count -eq 0 }
+Set-Content -Path "$tmpImg\bib\musica\zeta.mp3" -Value 'esto no es una canción'
+$avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'con dos canciones usa la primera y avisa' {
+    (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*cancion.wav*'
+}
+Remove-Item "$tmpImg\bib\musica\cancion.wav"
+$avisosMus = @(Convert-MusicaMenu "$tmpImg\bib" "$tmpImg\gen")
+Test-Caso 'una canción que no se puede convertir avisa y no se pasa' {
+    -not (Test-Path "$tmpImg\gen\musica\musica.wav") -and $avisosMus.Count -eq 1 -and $avisosMus[0] -like '*zeta.mp3*'
+}
 Remove-Item -Recurse -Force $tmpImg
 
 Write-Host "FALLAS: $fallas"

@@ -138,6 +138,18 @@ reescribe con cabecera mínima (PCM 16 bits mono 22050 Hz; los de fábrica son 8
 carpeta cubegm). Probado con setting.xml y chord.wav de fábrica: solo cambian los dos atributos `file`.
 Sin probar en la tele todavía.
 
+## Agregado 2026-12-17: música del menú
+
+rkgame (0x41fc14): si `<bgm file>` no está vacío abre `<work_path>/<file>`, lo carga entero (fseek/ftell/
+malloc/fread) y fija el formato sin leer cabecera: bytes por muestra − 1 = 1, canales − 1 = 1, 22050 Hz
+(0x41fcf8). O sea PCM s16le estéreo 22050 crudo; el `Back_In_The_City.mp3` de fábrica no se podría tocar tal
+cual (y bgm viene vacío). No hay decodificador de MP3 en Python estándar ni en la PC: gamestick.ps1
+`Convert-MusicaMenu` usa WinRT `MediaTranscoder` con `MediaEncodingProfile.CreateWav` (22050 Hz, 2 canales,
+16 bits; sale con un bloque JUNK antes de fmt) y `sonido.actualizar_musica_sd` le saca la cabecera, corta a
+MUSICA_MAXIMO = 300 s (pedido del usuario: una canción de 4:39; ≈26 MB en memoria, sin saber cuánta RAM libre
+tiene el stick) con FUNDIDO de 3 s, y escribe `cubegm/gs_musica.pcm`. Probado con la canción de fábrica (2:46,
+14,6 MB). Sin probar en la tele: si repite al terminar, en qué pantallas suena y si 26 MB entran en memoria.
+
 ## Agregado 2026-12-17: cantidad de juegos por consola (`cubegm/fileinfo`)
 
 `cubegm/fileinfo` es texto sin fin de línea: `total,favoritos,` y la cantidad de juegos de cada
