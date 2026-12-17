@@ -21,7 +21,11 @@ La SD no se puede abrir desde Windows: el sistema de fábrica deja mezclado a pr
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
-## Imagen propia en el menú
+## Fondo propio en la lista de juegos
+
+Si ponés una imagen en `C:\GameStick\biblioteca\fondo\fondo.png` (PNG, ideal 1280 × 720; si tiene otra forma se recorta al centro), Actualizar la pone como fondo de la lista de juegos: reemplaza a los personajes, el panel de "Unknown", la franja blanca y las leyendas de abajo (también las que el menú repinta, por ejemplo en Favoritos). A la izquierda agrega un recuadro oscuro semitransparente para que se lean los nombres de los juegos. La portada sigue apareciendo arriba a la derecha. Borrá `fondo.png` para volver al fondo de fábrica.
+
+## Imagen propia en el panel
 
 El panel de "Unknown", estrellas, "never" y "0" que aparece debajo de la portada está dibujado en la imagen de fondo del menú: no son datos del juego y no se pueden llenar. Si ponés una imagen en `C:\GameStick\biblioteca\fondo\panel.png`, Actualizar difumina ese panel y pone tu imagen encima, centrada y sin deformarse (ideal: PNG de unos 576 × 104). Se aplica al menú en Español y en Español Mexicano. La primera vez se guarda el original en `C:\GameStick\respaldo\interfaz\`; si borrás `panel.png`, el siguiente Actualizar deja el fondo de fábrica.
 

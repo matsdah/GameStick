@@ -28,16 +28,18 @@ def png(ancho, alto, pixeles, tipo=6):
 
 def menu_raw(color=0x1234):
     """Como el menu.raw de fábrica: índice de rectángulos (16 bytes c/u) + fondo 1280x720 RGB565 + un parche."""
-    indice = 2 * 16
+    indice = 3 * 16
     fondo_px = [color] * (W * H)
     for y in range(fondo.PANEL[1], fondo.PANEL[3]):
         for x in range(fondo.PANEL[0], fondo.PANEL[2]):
             fondo_px[y * W + x] = 0xFFFF if x % 2 else 0x0000   # rayado, como las letras del panel
     datos_fondo = struct.pack(f"<{W * H}H", *fondo_px)
-    parche = b"\xAB\xCD" * (448 * 44)
+    parche = b"\xAB\xCD" * (448 * 44)            # barra de la fila elegida
+    pie = b"\x11\x22" * (128 * 18)               # leyenda del pie ("MENÚ PRINCIPAL" en Favoritos)
     cab = (struct.pack("<IHHHHHH", indice, W, H, 0, 0, W, H)
-           + struct.pack("<IHHHHHH", indice + len(datos_fondo), W, H, 102, 94, 550, 138))
-    return cab + datos_fondo + parche
+           + struct.pack("<IHHHHHH", indice + len(datos_fondo), W, H, 102, 94, 550, 138)
+           + struct.pack("<IHHHHHH", indice + len(datos_fondo) + len(parche), W, H, 88, 674, 216, 692))
+    return cab + datos_fondo + parche + pie
 
 
 def a_cpd(datos_zip: bytes) -> bytes:
@@ -157,7 +159,7 @@ class TestPanel(unittest.TestCase):
         self.assertTrue(8 <= centro <= 23, centro)
         self.assertLessEqual(abs(centro - vecino), 1)
         self.assertEqual(pixel(raw, 100, 100), 0x1234)       # lejos del panel no cambia
-        self.assertEqual(raw[-10:], (b"\xAB\xCD" * 5))       # los parches de la lista quedan igual
+        self.assertEqual(raw[-len(b"\x11\x22" * (128 * 18)):], b"\x11\x22" * (128 * 18))  # los parches quedan igual
 
     def test_con_imagen_queda_centrada_en_el_panel(self):
         img = png(2, 1, [(255, 0, 0, 255), (0, 0, 255, 255)])  # se agranda a 208x104
@@ -178,6 +180,50 @@ class TestPanel(unittest.TestCase):
         raw = fondo.leer_de_cpd(nuevo, "menu.raw")
         x0, y0, x1, y1 = fondo.PANEL
         self.assertEqual(pixel(raw, (x0 + x1) // 2, (y0 + y1) // 2), rgb565(0, 255, 0))
+
+
+VERDE, ROJO, AZUL = (0, 255, 0, 255), (255, 0, 0, 255), (0, 0, 255, 255)
+
+
+def parche(raw: bytes, k: int) -> list[int]:
+    off, _, _, x0, y0, x1, y1 = struct.unpack_from("<IHHHHHH", raw, 16 * k)
+    return list(struct.unpack_from(f"<{(x1 - x0) * (y1 - y0)}H", raw, off))
+
+
+class TestFondoCompleto(unittest.TestCase):
+    def test_reemplaza_el_fondo(self):
+        raw = fondo.cambiar_fondo(menu_raw(), png(16, 9, [VERDE] * 144))
+        self.assertEqual(len(raw), len(menu_raw()))
+        self.assertEqual(pixel(raw, 1000, 100), rgb565(0, 255, 0))
+        self.assertEqual(pixel(raw, 921, 466), rgb565(0, 255, 0))   # donde estaba el panel: limpio
+
+    def test_recorta_al_centro_sin_deformar(self):
+        img = png(32, 9, [ROJO if x < 16 else AZUL for _ in range(9) for x in range(32)])
+        raw = fondo.cambiar_fondo(menu_raw(), img)
+        self.assertEqual(pixel(raw, 300, 30), rgb565(255, 0, 0))
+        self.assertEqual(pixel(raw, 1000, 30), rgb565(0, 0, 255))
+
+    def test_recuadro_oscuro_para_la_lista(self):
+        raw = fondo.cambiar_fondo(menu_raw(), png(16, 9, [VERDE] * 144))
+        x0, y0, x1, y1 = fondo.LISTA
+        adentro = (pixel(raw, (x0 + x1) // 2, (y0 + y1) // 2) >> 5) & 63
+        self.assertLess(adentro, 40)                      # más oscuro que el verde de afuera (63)
+        self.assertGreater(adentro, 10)                   # pero se sigue viendo la imagen
+        borde = pixel(raw, x0 + 1, (y0 + y1) // 2)
+        self.assertGreater(borde >> 11, 20)               # borde claro (el verde puro no tiene rojo)
+
+    def test_borra_las_leyendas_del_pie(self):
+        raw = fondo.cambiar_fondo(menu_raw(), png(16, 9, [VERDE] * 144))
+        self.assertEqual(set(parche(raw, 2)), {rgb565(0, 255, 0)})
+        self.assertEqual(set(parche(raw, 1)), {0xCDAB})   # la barra de la fila elegida queda igual
+
+    def test_fondo_y_panel_juntos(self):
+        original = cpd_de_fabrica(menu_raw())
+        nuevo = fondo.aplicar(original, png(1, 1, [ROJO]), png(16, 9, [VERDE] * 144))
+        raw = fondo.leer_de_cpd(nuevo, "menu.raw")
+        x0, y0, x1, y1 = fondo.PANEL
+        self.assertEqual(pixel(raw, (x0 + x1) // 2, (y0 + y1) // 2), rgb565(255, 0, 0))
+        self.assertEqual(pixel(raw, 1000, 100), rgb565(0, 255, 0))
 
 
 class TestEnLaSD(unittest.TestCase):
@@ -221,6 +267,20 @@ class TestEnLaSD(unittest.TestCase):
         avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
         self.assertEqual(len(avisos), 1)
         self.assertIn("panel.png", avisos[0])
+        self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
+
+    def test_solo_fondo(self):
+        (self.bib / "fondo" / "fondo.png").write_bytes(png(16, 9, [VERDE] * 144))
+        self.assertEqual(fondo.actualizar_sd(self.sd, self.bib, self.respaldo), [])
+        raw = fondo.leer_de_cpd((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), "menu.raw")
+        self.assertEqual(pixel(raw, 1000, 100), rgb565(0, 255, 0))
+        self.assertEqual((self.respaldo / "ui_mx.cpd").read_bytes(), self.fabrica)
+
+    def test_fondo_roto_avisa_y_no_toca_la_sd(self):
+        (self.bib / "fondo" / "fondo.png").write_bytes(b"GIF89a")
+        avisos = fondo.actualizar_sd(self.sd, self.bib, self.respaldo)
+        self.assertEqual(len(avisos), 1)
+        self.assertIn("fondo.png", avisos[0])
         self.assertEqual((self.sd / "cubegm" / "ui_mx.cpd").read_bytes(), self.fabrica)
 
     def test_sin_imagen_y_sin_respaldo_no_hace_nada(self):

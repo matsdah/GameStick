@@ -1,8 +1,11 @@
-"""Cambia el panel de "Unknown" / estrellas del fondo del menú de CubeGM por una imagen propia.
+"""Cambia el fondo de la lista de juegos de CubeGM y el panel de "Unknown" / estrellas por imágenes propias.
 
 El panel no es información del juego: está dibujado en el fondo de la lista de juegos
-(menu.raw dentro de cubegm/ui_<idioma>.cpd). Acá se difumina esa zona y, si hay imagen,
-se la pone encima, centrada y sin deformar. Solo usa la biblioteca estándar (corre en Ubuntu).
+(menu.raw dentro de cubegm/ui_<idioma>.cpd), igual que el recuadro de la lista y las leyendas del pie.
+- fondo.png: reemplaza el fondo entero (recortado al centro), con un recuadro oscuro para la lista
+  y sin leyendas (también se tapan los pedazos que el menú repinta en el pie).
+- panel.png: se difumina la zona del panel y se pone la imagen encima, centrada y sin deformar.
+Solo usa la biblioteca estándar (corre en Ubuntu).
 
 Formatos:
 - .cpd: un zip con las firmas cambiadas (PK\\3\\4 -> WQW\\3, PK\\1\\2 -> WQW\\2, PK\\5\\6 -> WQW\\1)
@@ -23,6 +26,9 @@ PANEL = (634, 414, 1208, 518)          # x0, y0, x1, y1 (sin incluir x1, y1) del
 BORDE = 10                             # margen que también se difumina, para que no quede un corte
 IDIOMAS = ("ui_es.cpd", "ui_mx.cpd")   # Español y Español Mexicano (el stick viene en Mexicano)
 IMAGEN = Path("fondo") / "panel.png"   # dentro de la biblioteca
+FONDO = Path("fondo") / "fondo.png"
+LISTA = (62, 60, 596, 656)             # recuadro de la lista de juegos
+PIE = 650                              # los parches que empiezan más abajo son leyendas del pie
 
 LOCAL, CENTRAL, FINAL = b"WQW\x03", b"WQW\x02", b"WQW\x01"
 
@@ -129,7 +135,71 @@ def ajustar(ancho: int, alto: int, px: list, caja_w: int, caja_h: int):
     return nw, nh, salida
 
 
+def cubrir(ancho: int, alto: int, px: list, caja_w: int, caja_h: int) -> list:
+    """Escala para llenar la caja sin deformar, recortando lo que sobra al centro."""
+    escala = max(caja_w / ancho, caja_h / alto)
+    ox, oy = (ancho - caja_w / escala) / 2, (alto - caja_h / escala) / 2
+    def rango(i, origen, limite):
+        a = min(limite - 1, int(origen + i / escala))
+        return a, max(a + 1, min(limite, math.ceil(origen + (i + 1) / escala)))
+    columnas = [rango(x, ox, ancho) for x in range(caja_w)]
+    salida = []
+    for y in range(caja_h):
+        ya, yb = rango(y, oy, alto)
+        for xa, xb in columnas:
+            if yb - ya == 1 and xb - xa == 1:
+                salida.append(px[ya * ancho + xa])
+                continue
+            suma, n = [0, 0, 0, 0], 0
+            for yy in range(ya, yb):
+                for p in px[yy * ancho + xa:yy * ancho + xb]:
+                    suma[0] += p[0]; suma[1] += p[1]; suma[2] += p[2]; suma[3] += p[3]  # noqa: E702
+                    n += 1
+            salida.append(tuple(round(v / n) for v in suma))
+    return salida
+
+
 # ---------- fondo (menu.raw) ----------
+
+def _en_recuadro(x: int, y: int, x0: int, y0: int, x1: int, y1: int, radio: int) -> float:
+    """Distancia (en píxeles) desde (x, y) hacia adentro del borde de un rectángulo redondeado; <0 es afuera."""
+    cx = min(max(x, x0 + radio), x1 - 1 - radio)
+    cy = min(max(y, y0 + radio), y1 - 1 - radio)
+    if (cx, cy) != (x, y) and abs(cx - x) > 0 and abs(cy - y) > 0:
+        return radio - math.hypot(x - cx, y - cy)
+    return min(x - x0, x1 - 1 - x, y - y0, y1 - 1 - y)
+
+
+def cambiar_fondo(menu: bytes, fondo_png: bytes) -> bytes:
+    """Pone la imagen como fondo de la lista, con un recuadro oscuro para la lista y sin leyendas en el pie."""
+    off, ancho_total, alto_total = struct.unpack_from("<IHH", menu, 0)
+    if (ancho_total, alto_total) != (1280, 720) or len(menu) < off + 1280 * 720 * 2:
+        raise FormatoInvalido("el fondo del menú no tiene el formato esperado")
+    W, H = 1280, 720
+    px = cubrir(*leer_png(fondo_png), W, H)
+    x0, y0, x1, y1 = LISTA
+    valores = []
+    for y in range(H):
+        for x in range(W):
+            r, g, b, a = px[y * W + x]
+            r, g, b = r * a / 255, g * a / 255, b * a / 255            # lo transparente queda negro
+            if x0 <= x < x1 and y0 <= y < y1:
+                d = _en_recuadro(x, y, x0, y0, x1, y1, 12)
+                if d >= 0:
+                    if d < 3:                                         # borde claro, como el original
+                        r, g, b = (v * 0.2 + 235 * 0.8 for v in (r, g, b))
+                    else:                                             # adentro: oscurecido
+                        r, g, b = r * 0.45, g * 0.45, b * 0.5 + 10
+            valores.append((round(r * 31 / 255) << 11) | (round(g * 63 / 255) << 5) | round(b * 31 / 255))
+    nuevo = bytearray(menu)
+    struct.pack_into(f"<{W * H}H", nuevo, off, *valores)
+    for k in range(1, off // 16):
+        p_off, _, _, px0, py0, px1, py1 = struct.unpack_from("<IHHHHHH", menu, 16 * k)
+        if py0 >= PIE:
+            tapa = [valores[y * W + x] for y in range(py0, py1) for x in range(px0, px1)]
+            struct.pack_into(f"<{len(tapa)}H", nuevo, p_off, *tapa)
+    return bytes(nuevo)
+
 
 def _caja(valores: list[float], r: int) -> list[float]:
     n, pre = len(valores), [0.0]
@@ -254,36 +324,45 @@ def reemplazar_en_cpd(datos: bytes, nombre: str, contenido: bytes) -> bytes:
     return bytes(salida + fin)
 
 
-def aplicar(cpd: bytes, imagen_png: bytes | None) -> bytes:
-    return reemplazar_en_cpd(cpd, "menu.raw", cambiar_panel(leer_de_cpd(cpd, "menu.raw"), imagen_png))
+def aplicar(cpd: bytes, panel_png: bytes | None, fondo_png: bytes | None = None) -> bytes:
+    menu = leer_de_cpd(cpd, "menu.raw")
+    if fondo_png is not None:
+        menu = cambiar_fondo(menu, fondo_png)
+    if panel_png is not None or fondo_png is None:
+        menu = cambiar_panel(menu, panel_png)
+    return reemplazar_en_cpd(cpd, "menu.raw", menu)
 
 
 # ---------- en la SD ----------
 
 def actualizar_sd(sd: Path, biblioteca: Path, respaldo: Path) -> list[str]:
-    """Deja el fondo de la SD como pide <biblioteca>/fondo/panel.png (o el de fábrica si no está).
+    """Deja el fondo de la SD como piden <biblioteca>/fondo/fondo.png y panel.png (o el de fábrica si no están).
 
     El original se guarda en <respaldo> la primera vez y siempre se parte de esa copia.
     Devuelve avisos; si la imagen no sirve, no toca la SD."""
     sd, biblioteca, respaldo = Path(sd), Path(biblioteca), Path(respaldo)
-    ruta = biblioteca / IMAGEN
-    imagen = ruta.read_bytes() if ruta.is_file() else None
-    if imagen is not None:
-        try:
-            leer_png(imagen)
-        except FormatoInvalido as e:
-            return [f"No se pudo usar {IMAGEN.as_posix()}: {e}. El fondo del menú queda como estaba."]
+    imagenes = {}
+    for relativa in (IMAGEN, FONDO):
+        ruta = biblioteca / relativa
+        imagenes[relativa] = ruta.read_bytes() if ruta.is_file() else None
+        if imagenes[relativa] is not None:
+            try:
+                leer_png(imagenes[relativa])
+            except FormatoInvalido as e:
+                return [f"No se pudo usar {relativa.as_posix()}: {e}. El fondo del menú queda como estaba."]
+    imagen, fondo_img = imagenes[IMAGEN], imagenes[FONDO]
+    hay_cambios = imagen is not None or fondo_img is not None
     avisos = []
     for nombre in IDIOMAS:
         en_sd, copia = sd / "cubegm" / nombre, respaldo / nombre
-        if not en_sd.is_file() or (imagen is None and not copia.is_file()):
+        if not en_sd.is_file() or (not hay_cambios and not copia.is_file()):
             continue
         if not copia.is_file():
             copia.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(en_sd, copia)
         original = copia.read_bytes()
         try:
-            deseado = aplicar(original, imagen) if imagen is not None else original
+            deseado = aplicar(original, imagen, fondo_img) if hay_cambios else original
         except FormatoInvalido as e:
             avisos.append(f"No se pudo cambiar el fondo de {nombre}: {e}.")
             continue

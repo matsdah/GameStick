@@ -104,3 +104,9 @@ y pone la imagen centrada y sin deformar; lo que sobra queda difuminado. Se apli
 `<biblioteca>/../respaldo/interfaz/` y siempre se parte de esa copia; sin `panel.png` se vuelve al
 original. Una imagen que no se puede leer da un aviso y no toca la SD. Código: `pc/fondo.py`.
 Es la única excepción a "no tocar cubegm/".
+
+Ampliación (mismo día): `biblioteca/fondo/fondo.png` reemplaza el fondo entero de la lista
+(recortado al centro a 1280×720), con un recuadro oscuro semitransparente en la zona de la lista
+(x 62–596, y 60–656) y sin leyendas: los parches de `menu.raw` que empiezan en y ≥ 650 (leyendas
+del pie que el menú repinta) se tapan con el fondo nuevo. Las barras de la fila elegida no se tocan.
+Si además hay `panel.png`, se aplica encima; si no, la zona del panel muestra el fondo limpio.
