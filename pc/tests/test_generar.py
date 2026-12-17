@@ -144,7 +144,7 @@ class TestGenerar(ConBiblioteca):
         (self.bib / "LEEME.txt").write_text("mio", encoding="utf-8")
         gamestick.preparar_biblioteca(self.bib, self.consolas)
         self.assertEqual((self.bib / "LEEME.txt").read_text(encoding="utf-8"), "mio")
-        for carpeta in ["juegos/ngp", "portadas/ngp", "juegos/psx", "partidas"]:
+        for carpeta in ["juegos/ngp", "portadas/ngp", "juegos/psx", "partidas", "fondo"]:
             self.assertTrue((self.bib / carpeta).is_dir(), carpeta)
 
     def test_preparar_biblioteca_copia_leeme(self):

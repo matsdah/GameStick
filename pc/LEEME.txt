@@ -20,11 +20,18 @@ Cómo agregar o quitar juegos:
 
 Para quitar un juego: borrá la ROM (y su portada) y repetí los pasos 3 a 5.
 
+Imagen propia en el menú: el panel de "Unknown" y estrellas que aparece debajo de
+la portada es un dibujo del fondo, no datos del juego. Si ponés una imagen en
+fondo\panel.png, en ese lugar se ve tu imagen (centrada, sin deformarse; lo que
+sobra queda difuminado). Ideal: PNG de unos 576 x 104. Para volver al fondo de
+fábrica, borrá panel.png. En los dos casos, repetí los pasos 3 a 5.
+
 Carpetas:
   juegos\              tus ROMs, una carpeta por consola
   portadas\            portadas PNG, una carpeta por consola
   partidas\            copia de tus partidas guardadas (se trae del stick)
   partidas-anteriores\ versiones viejas de tus partidas, por si una se arruina
+  fondo\               panel.png: tu imagen para el menú (opcional)
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.

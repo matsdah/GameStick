@@ -7,7 +7,8 @@ Uso:
   cubegm.py revisar <sd>
 Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
 
-- Solo escribe en roms/ y, al restaurar, en cubegm/saves y cubegm/states. Nunca en el resto de cubegm/.
+- Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, y en cubegm/ui_es.cpd y ui_mx.cpd
+  si hay <biblioteca>/fondo/panel.png (ver fondo.py; el original queda en <biblioteca>/../respaldo/interfaz).
 - Las partidas (cubegm/saves, cubegm/states) se respaldan en <biblioteca>/partidas antes de tocar roms/;
   lo que se reemplaza en la PC queda en <biblioteca>/partidas-anteriores/<fecha>/.
 """
@@ -20,6 +21,8 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+
+import fondo
 
 CARPETAS_PARTIDAS = ["saves", "states"]
 TOLERANCIA_FECHA = 2  # FAT guarda la hora de modificación con 2 s de precisión
@@ -145,6 +148,9 @@ def sincronizar(sd: Path, biblioteca: Path, generado: Path, restaurar_partidas: 
         espejar(generado / "roms" / carpeta / "images", sd / "roms" / carpeta / "images")
         shutil.copyfile(generado / "roms" / carpeta / "gamelist.xml", sd / "roms" / carpeta / "gamelist.xml")
     shutil.copyfile(generado / "roms" / "root.dat", sd / "roms" / "root.dat")
+    print("Revisando el fondo del menú...")
+    for aviso in fondo.actualizar_sd(sd, biblioteca, biblioteca.parent / "respaldo" / "interfaz"):
+        print(f"  Aviso: {aviso}")
 
 
 def revisar_espacio(sd: Path, biblioteca: Path, generado: Path, queridos: dict[str, str],

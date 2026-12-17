@@ -1,0 +1,294 @@
+"""Cambia el panel de "Unknown" / estrellas del fondo del menú de CubeGM por una imagen propia.
+
+El panel no es información del juego: está dibujado en el fondo de la lista de juegos
+(menu.raw dentro de cubegm/ui_<idioma>.cpd). Acá se difumina esa zona y, si hay imagen,
+se la pone encima, centrada y sin deformar. Solo usa la biblioteca estándar (corre en Ubuntu).
+
+Formatos:
+- .cpd: un zip con las firmas cambiadas (PK\\3\\4 -> WQW\\3, PK\\1\\2 -> WQW\\2, PK\\5\\6 -> WQW\\1)
+  y los nombres de archivo con XOR 0xE5.
+- menu.raw: índice de rectángulos de 16 bytes (offset u32, 1280, 720, x0, y0, x1, y1 u16);
+  el primero es el fondo entero, 1280x720 en RGB565 little-endian.
+"""
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import struct
+import zlib
+from pathlib import Path
+
+PANEL = (634, 414, 1208, 518)          # x0, y0, x1, y1 (sin incluir x1, y1) del panel en el fondo
+BORDE = 10                             # margen que también se difumina, para que no quede un corte
+IDIOMAS = ("ui_es.cpd", "ui_mx.cpd")   # Español y Español Mexicano (el stick viene en Mexicano)
+IMAGEN = Path("fondo") / "panel.png"   # dentro de la biblioteca
+
+LOCAL, CENTRAL, FINAL = b"WQW\x03", b"WQW\x02", b"WQW\x01"
+
+
+class FormatoInvalido(Exception):
+    pass
+
+
+# ---------- PNG ----------
+
+def leer_png(datos: bytes) -> tuple[int, int, list[tuple[int, int, int, int]]]:
+    """Devuelve (ancho, alto, píxeles RGBA fila por fila). PNG de 8 o 16 bits, sin entrelazar."""
+    if datos[:8] != b"\x89PNG\r\n\x1a\n":
+        raise FormatoInvalido("no es un PNG (guardala como .png)")
+    i, idat, paleta, trns = 8, [], None, None
+    ancho = alto = prof = tipo = entrelazado = None
+    while i + 8 <= len(datos):
+        largo, t = struct.unpack_from(">I4s", datos, i)
+        trozo = datos[i + 8:i + 8 + largo]
+        if t == b"IHDR":
+            ancho, alto, prof, tipo, _, _, entrelazado = struct.unpack(">IIBBBBB", trozo)
+        elif t == b"PLTE":
+            paleta = [tuple(trozo[k:k + 3]) for k in range(0, len(trozo), 3)]
+        elif t == b"tRNS":
+            trns = trozo
+        elif t == b"IDAT":
+            idat.append(trozo)
+        elif t == b"IEND":
+            break
+        i += 12 + largo
+    if ancho is None or not idat:
+        raise FormatoInvalido("el PNG está incompleto")
+    if entrelazado or prof not in (8, 16) or tipo not in (0, 2, 3, 4, 6) or (tipo == 3 and prof != 8):
+        raise FormatoInvalido("formato de PNG no soportado (guardala de nuevo como PNG común)")
+    canales = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[tipo]
+    bpp = canales * prof // 8
+    try:
+        crudo = zlib.decompress(b"".join(idat))
+    except zlib.error:
+        raise FormatoInvalido("el PNG está dañado") from None
+    paso = ancho * bpp
+    if len(crudo) < alto * (paso + 1):
+        raise FormatoInvalido("el PNG está incompleto")
+    filas, anterior = [], bytearray(paso)
+    for y in range(alto):
+        filtro, fila = crudo[y * (paso + 1)], bytearray(crudo[y * (paso + 1) + 1:(y + 1) * (paso + 1)])
+        for x in range(paso):
+            a = fila[x - bpp] if x >= bpp else 0
+            b = anterior[x]
+            c = anterior[x - bpp] if x >= bpp else 0
+            if filtro == 1:
+                fila[x] = (fila[x] + a) & 255
+            elif filtro == 2:
+                fila[x] = (fila[x] + b) & 255
+            elif filtro == 3:
+                fila[x] = (fila[x] + (a + b) // 2) & 255
+            elif filtro == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                fila[x] = (fila[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        filas.append(fila)
+        anterior = fila
+    paso_canal = prof // 8      # con 16 bits se usa el byte alto de cada canal
+    pixeles = []
+    for fila in filas:
+        valores = fila[::paso_canal]
+        for x in range(ancho):
+            v = valores[x * canales:(x + 1) * canales]
+            if tipo == 6:
+                pixeles.append(tuple(v))
+            elif tipo == 2:
+                pixeles.append((v[0], v[1], v[2], 255))
+            elif tipo == 0:
+                pixeles.append((v[0], v[0], v[0], 255))
+            elif tipo == 4:
+                pixeles.append((v[0], v[0], v[0], v[1]))
+            else:
+                if paleta is None or v[0] >= len(paleta):
+                    raise FormatoInvalido("el PNG está dañado")
+                alfa = trns[v[0]] if trns and v[0] < len(trns) else 255
+                pixeles.append(paleta[v[0]] + (alfa,))
+    return ancho, alto, pixeles
+
+
+def ajustar(ancho: int, alto: int, px: list, caja_w: int, caja_h: int):
+    """Escala la imagen para que entre en la caja sin deformarse (promedia al achicar)."""
+    escala = min(caja_w / ancho, caja_h / alto)
+    nw, nh = max(1, round(ancho * escala)), max(1, round(alto * escala))
+    sx, sy = ancho / nw, alto / nh
+    salida = []
+    for y in range(nh):
+        ya, yb = int(y * sy), max(int(y * sy) + 1, min(alto, math.ceil((y + 1) * sy)))
+        for x in range(nw):
+            xa, xb = int(x * sx), max(int(x * sx) + 1, min(ancho, math.ceil((x + 1) * sx)))
+            suma, n = [0, 0, 0, 0], 0
+            for yy in range(ya, yb):
+                base = yy * ancho
+                for xx in range(xa, xb):
+                    p = px[base + xx]
+                    for k in range(4):
+                        suma[k] += p[k]
+                    n += 1
+            salida.append(tuple(round(s / n) for s in suma))
+    return nw, nh, salida
+
+
+# ---------- fondo (menu.raw) ----------
+
+def _caja(valores: list[float], r: int) -> list[float]:
+    n, pre = len(valores), [0.0]
+    for v in valores:
+        pre.append(pre[-1] + v)
+    return [(pre[min(n, i + r + 1)] - pre[max(0, i - r)]) / (min(n, i + r + 1) - max(0, i - r)) for i in range(n)]
+
+
+def cambiar_panel(menu: bytes, imagen_png: bytes | None) -> bytes:
+    """Difumina el panel del fondo y, si hay imagen, la pone centrada encima."""
+    off, ancho_total, alto_total = struct.unpack_from("<IHH", menu, 0)
+    if (ancho_total, alto_total) != (1280, 720) or len(menu) < off + 1280 * 720 * 2:
+        raise FormatoInvalido("el fondo del menú no tiene el formato esperado")
+    x0, y0, x1, y1 = PANEL
+    X0, Y0, X1, Y1 = x0 - BORDE, y0 - BORDE, x1 + BORDE, y1 + BORDE
+    w, h = X1 - X0, Y1 - Y0
+    px = lambda i, j: struct.unpack_from("<H", menu, off + 2 * ((Y0 + j) * 1280 + X0 + i))[0]  # noqa: E731
+    orig = [[px(i, j) for i in range(w)] for j in range(h)]
+    canales = []
+    for corrida, mascara in ((11, 31), (5, 63), (0, 31)):
+        c = [[(v >> corrida) & mascara for v in fila] for fila in orig]
+        for _ in range(3):
+            c = [_caja(fila, 18) for fila in c]
+            columnas = [_caja([c[j][i] for j in range(h)], 18) for i in range(w)]
+            c = [[columnas[i][j] for i in range(w)] for j in range(h)]
+        canales.append(c)
+    encima = {}
+    if imagen_png is not None:
+        iw, ih, ipx = ajustar(*leer_png(imagen_png), x1 - x0, y1 - y0)
+        ox, oy = x0 + (x1 - x0 - iw) // 2, y0 + (y1 - y0 - ih) // 2
+        for j in range(ih):
+            for i in range(iw):
+                encima[(ox + i - X0, oy + j - Y0)] = ipx[j * iw + i]
+    nuevo = bytearray(menu)
+    for j in range(h):
+        for i in range(w):
+            a = min(1.0, min(i, j, w - 1 - i, h - 1 - j) / BORDE)   # se funde con el fondo en el borde
+            o = orig[j][i]
+            v = [((o >> 11) & 31) * (1 - a) + canales[0][j][i] * a,
+                 ((o >> 5) & 63) * (1 - a) + canales[1][j][i] * a,
+                 (o & 31) * (1 - a) + canales[2][j][i] * a]
+            p = encima.get((i, j))
+            if p is not None and p[3]:
+                al = p[3] / 255
+                v = [v[0] * (1 - al) + p[0] * 31 / 255 * al,
+                     v[1] * (1 - al) + p[1] * 63 / 255 * al,
+                     v[2] * (1 - al) + p[2] * 31 / 255 * al]
+            r, g, b = (max(0, min(m, round(x))) for x, m in zip(v, (31, 63, 31)))
+            struct.pack_into("<H", nuevo, off + 2 * ((Y0 + j) * 1280 + X0 + i), (r << 11) | (g << 5) | b)
+    return bytes(nuevo)
+
+
+# ---------- .cpd ----------
+
+def _nombre(datos, i, largo) -> str:
+    return bytes(c ^ 0xE5 for c in datos[i:i + largo]).decode("cp437")
+
+
+def _locales(datos: bytes):
+    """Lista de (posición, nombre, inicio de datos, tamaño comprimido) y dónde empieza el directorio."""
+    if datos[:4] != LOCAL:
+        raise FormatoInvalido("no es un archivo de interfaz del stick")
+    i, salida = 0, []
+    while datos[i:i + 4] == LOCAL:
+        tc = struct.unpack_from("<I", datos, i + 18)[0]
+        nl, el = struct.unpack_from("<HH", datos, i + 26)
+        salida.append((i, _nombre(datos, i + 30, nl), i + 30 + nl + el, tc))
+        i += 30 + nl + el + tc
+    if datos[i:i + 4] != CENTRAL:
+        raise FormatoInvalido("el archivo de interfaz está dañado")
+    return salida, i
+
+
+def leer_de_cpd(datos: bytes, nombre: str) -> bytes:
+    locales, _ = _locales(datos)
+    for i, n, ini, tc in locales:
+        if n == nombre:
+            metodo = struct.unpack_from("<H", datos, i + 8)[0]
+            crudo = datos[ini:ini + tc]
+            contenido = zlib.decompress(crudo, -15) if metodo == 8 else crudo
+            if zlib.crc32(contenido) != struct.unpack_from("<I", datos, i + 14)[0]:
+                raise FormatoInvalido(f"{nombre} está dañado")
+            return contenido
+    raise FormatoInvalido(f"no tiene {nombre}")
+
+
+def reemplazar_en_cpd(datos: bytes, nombre: str, contenido: bytes) -> bytes:
+    locales, inicio_dir = _locales(datos)
+    comprimir = zlib.compressobj(9, zlib.DEFLATED, -15)
+    nuevo_comp = comprimir.compress(contenido) + comprimir.flush()
+    crc = zlib.crc32(contenido)
+    salida, nuevas_pos = bytearray(), {}
+    for i, n, ini, tc in locales:
+        nuevas_pos[i] = len(salida)
+        cab = bytearray(datos[i:ini])
+        cuerpo = datos[ini:ini + tc]
+        if n == nombre:
+            struct.pack_into("<H", cab, 6, 0)            # sin bits raros
+            struct.pack_into("<H", cab, 8, 8)            # deflate
+            struct.pack_into("<III", cab, 14, crc, len(nuevo_comp), len(contenido))
+            cuerpo = nuevo_comp
+        salida += cab + cuerpo
+    inicio_nuevo = len(salida)
+    i = inicio_dir
+    while datos[i:i + 4] == CENTRAL:
+        nl, el, cl = struct.unpack_from("<HHH", datos, i + 28)
+        cab = bytearray(datos[i:i + 46 + nl + el + cl])
+        if _nombre(datos, i + 46, nl) == nombre:
+            struct.pack_into("<H", cab, 8, 0)
+            struct.pack_into("<H", cab, 10, 8)
+            struct.pack_into("<III", cab, 16, crc, len(nuevo_comp), len(contenido))
+        pos = struct.unpack_from("<I", cab, 42)[0]
+        if pos not in nuevas_pos:
+            raise FormatoInvalido("el archivo de interfaz está dañado")
+        struct.pack_into("<I", cab, 42, nuevas_pos[pos])
+        salida += cab
+        i += 46 + nl + el + cl
+    if datos[i:i + 4] != FINAL:
+        raise FormatoInvalido("el archivo de interfaz está dañado")
+    fin = bytearray(datos[i:])
+    struct.pack_into("<II", fin, 12, len(salida) - inicio_nuevo, inicio_nuevo)
+    return bytes(salida + fin)
+
+
+def aplicar(cpd: bytes, imagen_png: bytes | None) -> bytes:
+    return reemplazar_en_cpd(cpd, "menu.raw", cambiar_panel(leer_de_cpd(cpd, "menu.raw"), imagen_png))
+
+
+# ---------- en la SD ----------
+
+def actualizar_sd(sd: Path, biblioteca: Path, respaldo: Path) -> list[str]:
+    """Deja el fondo de la SD como pide <biblioteca>/fondo/panel.png (o el de fábrica si no está).
+
+    El original se guarda en <respaldo> la primera vez y siempre se parte de esa copia.
+    Devuelve avisos; si la imagen no sirve, no toca la SD."""
+    sd, biblioteca, respaldo = Path(sd), Path(biblioteca), Path(respaldo)
+    ruta = biblioteca / IMAGEN
+    imagen = ruta.read_bytes() if ruta.is_file() else None
+    if imagen is not None:
+        try:
+            leer_png(imagen)
+        except FormatoInvalido as e:
+            return [f"No se pudo usar {IMAGEN.as_posix()}: {e}. El fondo del menú queda como estaba."]
+    avisos = []
+    for nombre in IDIOMAS:
+        en_sd, copia = sd / "cubegm" / nombre, respaldo / nombre
+        if not en_sd.is_file() or (imagen is None and not copia.is_file()):
+            continue
+        if not copia.is_file():
+            copia.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(en_sd, copia)
+        original = copia.read_bytes()
+        try:
+            deseado = aplicar(original, imagen) if imagen is not None else original
+        except FormatoInvalido as e:
+            avisos.append(f"No se pudo cambiar el fondo de {nombre}: {e}.")
+            continue
+        if en_sd.read_bytes() != deseado:
+            temporal = en_sd.with_name(nombre + ".nuevo")
+            temporal.write_bytes(deseado)
+            os.replace(temporal, en_sd)
+    return avisos

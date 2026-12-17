@@ -21,6 +21,10 @@ La SD no se puede abrir desde Windows: el sistema de fábrica deja mezclado a pr
 
 Las consolas disponibles (nombre de carpeta → consola) están en `pc\consolas.json`.
 
+## Imagen propia en el menú
+
+El panel de "Unknown", estrellas, "never" y "0" que aparece debajo de la portada está dibujado en la imagen de fondo del menú: no son datos del juego y no se pueden llenar. Si ponés una imagen en `C:\GameStick\biblioteca\fondo\panel.png`, Actualizar difumina ese panel y pone tu imagen encima, centrada y sin deformarse (ideal: PNG de unos 576 × 104). Se aplica al menú en Español y en Español Mexicano. La primera vez se guarda el original en `C:\GameStick\respaldo\interfaz\`; si borrás `panel.png`, el siguiente Actualizar deja el fondo de fábrica.
+
 ## Si Windows no deja escribir en la SD
 
 Seguridad de Windows tiene activado el "Acceso controlado a carpetas", que bloquea escrituras directas a discos. Para que Actualizar y Reinstalar funcionen, `python.exe` tiene que estar entre las aplicaciones permitidas: Protección contra virus y amenazas → Administrar la protección contra ransomware → Permitir una aplicación. Si Python se actualiza y cambia de carpeta, hay que volver a permitirlo.

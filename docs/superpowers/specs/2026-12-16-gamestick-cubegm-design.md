@@ -93,3 +93,14 @@ Lo aprobó el 2026-12-16 ("Sí, seguimos así"), sabiendo que este menú **no ti
 
 - Si `.cue`+`.bin` abre en el PCSX de CubeGM. Si no, el menú apunta al `.bin` (se cambia en un solo lugar).
 - Si el menú respeta las consolas vacías y si muestra portadas de 792×680 (las de fábrica son de 640×480).
+
+## Agregado 2026-12-17: imagen propia en lugar del panel "Unknown"
+
+El panel de estrellas / "Unknown" / "never" / "0" de la lista de juegos está dibujado en el fondo
+(`menu.raw` dentro de `cubegm/ui_<idioma>.cpd`); el menú no lee esos datos. A pedido del usuario:
+si existe `biblioteca/fondo/panel.png`, Actualizar difumina la zona del panel (x 634–1208, y 414–518)
+y pone la imagen centrada y sin deformar; lo que sobra queda difuminado. Se aplica a `ui_es.cpd` y
+`ui_mx.cpd` (el stick viene en Español Mexicano). El original se guarda la primera vez en
+`<biblioteca>/../respaldo/interfaz/` y siempre se parte de esa copia; sin `panel.png` se vuelve al
+original. Una imagen que no se puede leer da un aviso y no toca la SD. Código: `pc/fondo.py`.
+Es la única excepción a "no tocar cubegm/".

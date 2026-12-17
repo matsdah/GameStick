@@ -62,6 +62,15 @@ class TestCubeGM(unittest.TestCase):
         self.assertEqual((self.sd / "cubegm/setting.xml").read_bytes(), b"<config/>")
         self.assertEqual((self.sd / "cubegm/saves/PS/Crash.mcr").read_bytes(), b"partida")
 
+    def test_sincronizar_pone_la_imagen_del_panel(self):
+        from test_fondo import cpd_de_fabrica, menu_raw, png
+        fabrica = cpd_de_fabrica(menu_raw())
+        crear(self.sd, "cubegm/ui_mx.cpd", fabrica)
+        crear(self.bib, "fondo/panel.png", png(1, 1, [(0, 255, 0, 255)]))
+        cubegm.sincronizar(self.sd, self.bib, self.gen)
+        self.assertNotEqual((self.sd / "cubegm/ui_mx.cpd").read_bytes(), fabrica)
+        self.assertEqual((self.bib.parent / "respaldo/interfaz/ui_mx.cpd").read_bytes(), fabrica)
+
     def test_no_recopia_lo_que_no_cambio(self):
         cubegm.sincronizar(self.sd, self.bib, self.gen)
         en_sd = self.sd / "roms/psx/Crash.bin"
