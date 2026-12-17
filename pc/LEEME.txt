@@ -53,3 +53,10 @@ Carpetas:
 
 Si algún día la SD se formatea por error, "Reinstalar GameStick.bat" la deja
 como estaba: sistema de fábrica, tus juegos y tus partidas.
+
+Si Actualizar dice que la SD tiene un error en su sistema de archivos (pasa si
+el stick se apaga mientras guarda una partida), corré "Reparar GameStick.bat".
+Guarda en la PC las partidas y una copia de las tablas de la SD, rescata lo que
+pueda de la partida dañada y repara la SD. Lo que guarda queda en
+C:\GameStick\respaldo\reparar-sd. Después volvé a correr Actualizar.
+Para que no pase: antes de apagar el stick, salí del juego al menú.

@@ -135,6 +135,37 @@ class TestCubeGM(unittest.TestCase):
         self.assertEqual(vieja.read_bytes(), b"partida")
         self.assertEqual([p.read_bytes() for p in (self.bib / "partidas-anteriores").rglob("Crash.mcr")], [b"PARTIDA"])
 
+    def _ilegible(self, nombre):
+        """Como la SD dañada: leer esa partida da error de entrada/salida a mitad de camino."""
+        real = cubegm.leer_partida
+        def leer(ruta):
+            if Path(ruta).name == nombre:
+                raise OSError(5, "Input/output error")
+            return real(ruta)
+        return mock.patch("cubegm.leer_partida", side_effect=leer)
+
+    def test_partida_ilegible_no_frena_las_demas(self):
+        vieja = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"vieja")
+        with self._ilegible("Crash.mcr"), self.assertRaises(cubegm.PartidasIlegibles) as e:
+            cubegm.respaldar(self.sd, self.bib)
+        self.assertEqual(e.exception.rutas, ["saves/PS/Crash.mcr"])
+        self.assertEqual((self.bib / "partidas/states/PS/Crash.st0").read_bytes(), b"estado")  # las demás sí
+        self.assertEqual(vieja.read_bytes(), b"vieja")                     # la copia de la PC queda entera
+        self.assertFalse((self.bib / "partidas-anteriores").exists())
+        self.assertEqual([p.name for p in (self.bib / "partidas/saves/PS").iterdir()], ["Crash.mcr"])  # sin restos
+
+    def test_actualizar_con_partida_ilegible_no_toca_la_sd(self):
+        antes = self.archivos(self.sd)
+        with self._ilegible("Crash.mcr"):
+            self.assertEqual(cubegm.main(["sincronizar", str(self.sd), str(self.bib), str(self.gen)]), 9)
+        self.assertEqual(self.archivos(self.sd), antes)
+        self.assertEqual((self.sd / "roms/psx/gamelist.xml").read_bytes(), b"viejo")
+        self.assertEqual((self.bib / "partidas/states/PS/Crash.st0").read_bytes(), b"estado")
+
+    def test_respaldar_con_partida_ilegible_devuelve_9(self):
+        with self._ilegible("Crash.mcr"):
+            self.assertEqual(cubegm.main(["respaldar", str(self.sd), str(self.bib)]), 9)
+
     def test_restaurar_compara_contenido(self):
         pc = crear(self.bib, "partidas/saves/PS/Crash.mcr", b"PARTIDA")
         t = (self.sd / "cubegm/saves/PS/Crash.mcr").stat().st_mtime

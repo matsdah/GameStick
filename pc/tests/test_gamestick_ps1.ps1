@@ -54,6 +54,9 @@ Test-Caso 'Revisar solo lee' { (Get-AccionUbuntu 'Revisar' '/b' '/g') -join '|' 
 Test-Caso 'Fabrica manda grabar con la imagen de fábrica' {
     (Get-AccionUbuntu 'Fabrica' '/b' '/g' '/f.img.gz') -join '|' -ceq 'grabar|/f.img.gz'
 }
+Test-Caso 'Reparar manda reparar con la biblioteca' { (Get-AccionUbuntu 'Reparar' '/b' '/g') -join '|' -ceq 'reparar|/b' }
+Test-Caso 'código 9 manda a Reparar' { (Get-MensajeUbuntu 9) -like '*Reparar GameStick.bat*' }
+Test-Caso 'código 10 avisa que no se pudo reparar del todo' { (Get-MensajeUbuntu 10) -like '*no se pudo reparar*' }
 Test-Caso 'Probar manda probar' { (Get-AccionUbuntu 'Probar' '/b' '/g') -join '|' -ceq 'probar' }
 Test-Caso 'ya no usa wsl --mount (no anda con lectores de tarjetas)' {
     -not (Select-String -Path "$PSScriptRoot\..\gamestick.ps1" -Pattern 'wsl.exe --mount' -SimpleMatch -Quiet)

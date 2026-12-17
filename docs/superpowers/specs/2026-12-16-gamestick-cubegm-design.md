@@ -139,3 +139,18 @@ para más adelante, a pedido del usuario.
   no pudimos leer; por eso todos los archivos de esas carpetas se reemplazan por los de `10es_mx`
   (651 archivos, misma lista de nombres). Así, sea cual sea el índice, los textos salen en Español (México).
 - El botón Idioma de la configuración queda (está dentro de rkgame). Originales en `respaldo/interfaz/`.
+
+## Agregado 2026-12-17: SD con la FAT dañada y "Reparar"
+
+Caso real: el stick se apagó mientras agrandaba `cubegm/saves/Pokemon - Light Platinum.sav`; la entrada
+de carpeta decía más bytes que la cadena de clusters ("invalid cluster chain"). Leerla da EIO y el kernel
+pone la FAT en solo lectura.
+- Actualizar respalda primero las partidas con la SD montada en solo lectura. Una partida ilegible no frena
+  a las demás ni deja un pedazo en la PC (se escribe en `.parcial` y se reemplaza al final); si hubo alguna,
+  sale con 9 sin escribir nada en la SD.
+- Modo Reparar (`con_sd.sh reparar`, `pc/reparar.py`): copia arranque, reservados y FATs a
+  `respaldo/reparar-sd/<fecha>/tablas-fat.img`; respalda partidas; rescata las ilegibles leyendo
+  `st_size` bytes crudos desde su primer bloque (FIBMAP), porque el stick las escribe seguidas;
+  `fsck.fat -n` y, si hay daños, `fsck.fat -a -w -f`; vuelve a poner la etiqueta de fábrica (11 espacios,
+  que fsck cambia); verifica con `fsck.fat -n`. fsck sale con 1 también en la imagen de fábrica (etiqueta
+  en blanco, bit sucio, contador de libres): `reparar.py problemas` filtra esos avisos.

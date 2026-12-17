@@ -5,7 +5,8 @@ Uso:
   cubegm.py sincronizar <sd> <biblioteca> <generado> [--restaurar]
   cubegm.py respaldar <sd> <biblioteca>
   cubegm.py revisar <sd>
-Sale con 2 si la SD no tiene CubeGM y con 8 si los juegos no entran (en los dos casos no se escribe nada).
+Sale con 2 si la SD no tiene CubeGM, con 8 si los juegos no entran y con 9 si alguna partida de la SD
+no se puede leer (sistema de archivos dañado: respalda las demás y no cambia nada en la SD).
 
 - Solo escribe en roms/, al restaurar en cubegm/saves y cubegm/states, en cubegm/fileinfo (cantidad de
   juegos por consola), en cubegm/ui_es.cpd, ui_mx.cpd y UI_Res.cpd (fondos propios y textos en
@@ -38,6 +39,12 @@ ORDEN_FILEINFO = ["arcade", "fbneo", "mame", "atari2600", "atari5200", "atari780
 
 class NoEsCubeGM(Exception):
     pass
+
+
+class PartidasIlegibles(Exception):
+    def __init__(self, rutas: list[str]):
+        super().__init__(rutas)
+        self.rutas = rutas
 
 
 class SinEspacio(Exception):
@@ -78,22 +85,41 @@ def archivos_bajo(raiz: Path) -> list[Path]:
     return sorted(p for p in raiz.rglob("*") if p.is_file()) if raiz.is_dir() else []
 
 
+def leer_partida(ruta: Path) -> bytes:
+    return Path(ruta).read_bytes()
+
+
 def respaldar(sd: Path, biblioteca: Path) -> int:
+    """Copia a la PC las partidas nuevas o cambiadas. Si alguna no se puede leer (SD dañada), sigue con
+    las demás, deja entera la copia que ya tenía la PC y al final lanza PartidasIlegibles."""
     sd, biblioteca = Path(sd), Path(biblioteca)
     historial = biblioteca / "partidas-anteriores" / time.strftime("%Y-%m-%d_%H%M%S")
-    copiados = 0
+    copiados, ilegibles = 0, []
     for carpeta in CARPETAS_PARTIDAS:
         raiz = sd / "cubegm" / carpeta
         for origen in archivos_bajo(raiz):
             relativa = Path(carpeta) / origen.relative_to(raiz)
             destino = biblioteca / "partidas" / relativa
-            if mismo_contenido(origen, destino):
+            try:
+                if mismo_contenido(origen, destino):
+                    continue
+                datos = leer_partida(origen)
+            except OSError:
+                ilegibles.append(relativa.as_posix())
                 continue
             if destino.is_file():
                 viejo = historial / relativa
                 viejo.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(destino), str(viejo))
-            copiados += copiar(origen, destino, por_contenido=True)
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            temporal = destino.with_name(destino.name + ".parcial")
+            temporal.write_bytes(datos)
+            t = origen.stat().st_mtime
+            os.utime(temporal, (t, t))
+            os.replace(temporal, destino)
+            copiados += 1
+    if ilegibles:
+        raise PartidasIlegibles(ilegibles)
     return copiados
 
 
@@ -242,6 +268,10 @@ def main(argv: list[str]) -> int:
         else:
             print(f"Comando desconocido: {comando}", file=sys.stderr)
             return 1
+    except PartidasIlegibles as e:
+        print(f"Error: la SD tiene un error en su sistema de archivos: no se pudo leer {', '.join(e.rutas)}. "
+              "Las demás partidas quedaron respaldadas en la PC y no se cambió nada en la SD.", file=sys.stderr)
+        return 9
     except SinEspacio as e:
         print(f"Error: tus juegos no entran en la SD (faltan {e.faltan / 2**30:.1f} GB). "
               "No se borró nada: sacá algunos juegos de la biblioteca y volvé a intentar.", file=sys.stderr)

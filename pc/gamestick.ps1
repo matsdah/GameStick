@@ -2,6 +2,7 @@
 GameStick: actualiza o reinstala la SD del stick (sistema de fábrica CubeGM) desde la biblioteca de la PC.
   -Modo Actualizar   deja en el menú solo los juegos de la biblioteca (con portadas) y respalda partidas en la PC
   -Modo Reinstalar   respalda partidas, graba el sistema de fábrica (borra todo), pone la biblioteca y devuelve las partidas
+  -Modo Reparar      respalda partidas y tablas en la PC, rescata partidas dañadas y repara el sistema de archivos de la SD
   -Modo Revisar      solo lee la SD a través de Ubuntu e informa tamaño, si tiene el sistema y cuántos juegos
   -Modo Probar       BORRA la SD y mide su capacidad real (detecta tarjetas falsificadas)
   -Modo Fabrica      BORRA la SD y graba el sistema de fábrica del stick (CubeGM, placa HCSEMI)
@@ -12,7 +13,7 @@ Windows no puede pasarle el lector de tarjetas a Ubuntu (ni con wsl --mount ni c
 así que Windows abre la SD y se la presta a Ubuntu por NBD (pc\prestar_disco.py).
 #>
 param(
-    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Probar', 'Fabrica')][string]$Modo = 'Actualizar',
+    [ValidateSet('Actualizar', 'Reinstalar', 'Revisar', 'Reparar', 'Probar', 'Fabrica')][string]$Modo = 'Actualizar',
     [switch]$Simular,
     [switch]$SinRespaldo,
     [switch]$Elevado
@@ -37,6 +38,8 @@ function Get-MensajeUbuntu([int]$codigo) {
         6 { 'Windows no dejó escribir en la SD (el motivo está arriba, en "No pude escribir..."). La tarjeta no se tocó. Si dice "Acceso denegado", revisá que python.exe esté permitido en el Acceso controlado a carpetas de Seguridad de Windows.' }
         5 { 'La SD es falsificada o está dañada: tiene menos capacidad real de la que dice. No la uses para el GameStick.' }
         3 { 'No se pudo abrir la SD: tiene errores. Usá "Reinstalar GameStick.bat" (tus partidas en la PC se devuelven a la SD).' }
+        9 { 'La SD tiene un error en su sistema de archivos (lo más común: el stick se apagó mientras guardaba una partida). No se cambió nada en la SD y las demás partidas quedaron respaldadas en la PC. Corré "Reparar GameStick.bat" y después volvé a actualizar.' }
+        10 { 'No se pudo reparar del todo la SD (el detalle está arriba). Tus partidas que se podían leer quedaron en la PC. Si sigue fallando, usá "Reinstalar GameStick.bat".' }
         default { "Falló un paso en Ubuntu (código $codigo). Revisá los mensajes de arriba." }
     }
 }
@@ -50,6 +53,7 @@ function Get-AccionUbuntu([string]$modo, [string]$bibWsl, [string]$genWsl, [stri
             return $accion
         }
         'Revisar' { return @('revisar') }
+        'Reparar' { return @('reparar', $bibWsl) }
         'Probar' { return @('probar') }
         'Fabrica' { return @('grabar', $fabricaWsl) }
         default { return @('actualizar', $bibWsl, $genWsl) }
@@ -171,6 +175,12 @@ function Invoke-GameStick {
             if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
         }
 
+        if ($Modo -eq 'Reparar') {
+            Write-Host "`nSe va a revisar y, si hace falta, reparar el sistema de archivos de la SD (disco $($disco.Number), $gb GB)." -ForegroundColor Yellow
+            Write-Host 'Antes se guardan en la PC las partidas, las tablas de la SD y lo que se pueda rescatar de las partidas dañadas. Los juegos no se tocan.'
+            if ((Read-Host 'Escribí SI para continuar') -cne 'SI') { throw 'Cancelado: no se tocó la SD.' }
+        }
+
         if ($Modo -eq 'Reinstalar') {
             Write-Host "`nATENCIÓN: se va a BORRAR TODO el disco $($disco.Number) ($($disco.FriendlyName), $gb GB)" -ForegroundColor Red
             Write-Host "Contenido según Windows: $(Get-DescripcionVolumenes $disco)"
@@ -202,6 +212,7 @@ function Invoke-GameStick {
         switch ($Modo) {
             'Reinstalar' { Write-Paso 'Respaldando partidas, grabando el sistema de fábrica y copiando la biblioteca (alrededor de una hora)' }
             'Revisar' { Write-Paso 'Leyendo la SD desde Ubuntu' }
+            'Reparar' { Write-Paso 'Revisando y reparando la SD' }
             'Probar' { Write-Paso 'Midiendo la capacidad real de la SD' }
             'Fabrica' { Write-Paso 'Grabando el sistema de fábrica (alrededor de una hora: grabar y verificar)' }
             default { Write-Paso 'Copiando tus juegos a la SD' }
@@ -222,6 +233,10 @@ function Invoke-GameStick {
         }
         if ($Modo -eq 'Revisar') {
             Write-Host "`nListo: la SD se leyó bien desde Ubuntu. No se escribió nada." -ForegroundColor Green
+            return 0
+        }
+        if ($Modo -eq 'Reparar') {
+            Write-Host "`nListo: la SD quedó sana. Ahora podés correr ""Actualizar GameStick.bat"" (si Windows ofrece formatearla, tocá Cancelar)." -ForegroundColor Green
             return 0
         }
         Write-Host "`nListo. Ya podés sacar la SD y ponerla en el stick (si Windows ofrece formatearla, tocá Cancelar)." -ForegroundColor Green

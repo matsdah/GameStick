@@ -47,6 +47,17 @@ Seguridad de Windows tiene activado el "Acceso controlado a carpetas", que bloqu
 
 Hacé doble clic en `Reinstalar GameStick.bat`. Pide escribir `SI`, borra la SD y tarda alrededor de una hora. Graba el sistema de fábrica, copia tu biblioteca y devuelve tus partidas.
 
+## Si Actualizar dice que la SD tiene un error
+
+Pasa si el stick se apaga mientras guarda una partida: la FAT queda cortada y esa partida no se puede leer. Actualizar respalda las demás partidas y se frena sin escribir en la SD (código 9). Hacé doble clic en `Reparar GameStick.bat` (pide escribir `SI`):
+
+1. Guarda en `C:\GameStick\respaldo\reparar-sd\<fecha>\` el arranque y las FATs de la SD (`tablas-fat.img`).
+2. Respalda las partidas que se pueden leer.
+3. Rescata las dañadas: copia, desde donde empieza cada una en la SD, tantos bytes como dice su tamaño (en `rescate\`).
+4. Si `fsck.fat` encuentra daños de verdad, repara con `fsck.fat -a -w -f` (las cadenas sueltas quedan en `recuperado\`) y devuelve la etiqueta de fábrica. Los avisos que la SD de fábrica siempre tiene (etiqueta en blanco, marca de "no se desmontó bien", contador de libres) no cuentan como daño.
+
+Después corré Actualizar de nuevo.
+
 ## Desarrollo
 
 - Tests de la PC: `py -m unittest discover -s pc/tests` y `powershell -File pc\tests\test_gamestick_ps1.ps1`.

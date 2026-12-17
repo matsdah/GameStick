@@ -9,11 +9,15 @@
 # Uso: con_sd.sh <puerto> actualizar <biblioteca> <generado>
 #      con_sd.sh <puerto> reinstalar <biblioteca> <generado> <imagen de fábrica[.gz]> [sin-respaldo]
 #      con_sd.sh <puerto> revisar          (solo lee: imprime TAMANO=, CUBEGM= y JUEGOS=)
+#      con_sd.sh <puerto> reparar <biblioteca> (respalda partidas y tablas en <biblioteca>/../respaldo,
+#                                          rescata partidas dañadas y repara la FAT32 con fsck.fat;
+#                                          imprime REPARADA=SI, NO o NO_HACIA_FALTA)
 #      con_sd.sh <puerto> probar           (BORRA la SD: f3probe mide su capacidad real)
 #      con_sd.sh <puerto> grabar <imagen[.gz]> (BORRA la SD: graba la imagen y la verifica)
 # Devuelve el código de la acción (2: la SD no tiene el sistema, 3: no se pudo abrir la SD,
 # 5: la SD tiene menos capacidad real de la que dice, 6: no se pudo escribir en la SD,
-# 7: reinstalar no pudo leer las partidas de la SD y no la borró, 8: los juegos no entran en la SD).
+# 7: reinstalar no pudo leer las partidas de la SD y no la borró, 8: los juegos no entran en la SD,
+# 9: alguna partida no se puede leer (FAT dañada; actualizar no cambia nada), 10: reparar no la dejó sana).
 set -uo pipefail
 
 AQUI="$(cd "$(dirname "$0")" && pwd)"
@@ -26,6 +30,7 @@ NBD=/dev/nbd0
 SOCK=/run/gamestick-nbd.sock
 ESPERA=${GS_ESPERA_NBD:-120}
 SOCAT=""
+LOOP=""
 
 tiene_fat() {  # ¿hay una FAT32 donde CubeGM la pone?
     [ "$(blkid -p -O "$OFFSET_FAT" -s TYPE -o value "$NBD" 2>/dev/null)" = vfat ]
@@ -68,8 +73,58 @@ grabar_imagen() {  # <imagen[.gz]>: graba la imagen al comienzo de la SD y la ve
     fi
 }
 
+reparar_sd() {  # <biblioteca>
+    local bib="$1" dir r despues
+    tiene_fat || { echo "Error: la SD no tiene el sistema del stick: no hay nada que reparar." >&2; return 2; }
+    dir="$(dirname "$bib")/respaldo/reparar-sd/$(date +%Y-%m-%d_%H%M%S)"
+    mkdir -p "$dir"
+    LOOP=$(losetup -f --show -o "$OFFSET_FAT" "$NBD") || { echo "Error: no pude abrir la SD." >&2; return 3; }
+    echo "Guardando en la PC una copia de las tablas de la SD..."
+    python3 "$AQUI/../pc/reparar.py" tablas "$LOOP" "$dir/tablas-fat.img" || return 3
+    mkdir -p "$PUNTO"
+    if mount -t vfat -o ro,utf8 "$LOOP" "$PUNTO" 2>/dev/null; then
+        echo "Respaldando las partidas que se pueden leer..."
+        python3 "$CUBEGM_PY" respaldar "$PUNTO" "$bib" 2>&1 | sed 's/^Error: /  Aviso: /'
+        echo "Buscando partidas dañadas para rescatarlas..."
+        python3 "$AQUI/../pc/reparar.py" rescatar "$PUNTO" "$LOOP" "$dir/rescate" | tee "$dir/rescatadas.txt"
+        umount "$PUNTO"
+    else
+        echo "  Aviso: no pude abrir la SD para leer las partidas; sigo con la reparación."
+    fi
+    echo "Revisando el sistema de archivos..."
+    # fsck.fat sale con 1 también por avisos que la SD de fábrica siempre tiene (etiqueta en blanco, etc.):
+    # lo que cuenta es lo que queda después de filtrarlos (reparar.py problemas).
+    fsck.fat -n "$LOOP" > "$dir/revision.txt" 2>&1
+    if python3 "$AQUI/../pc/reparar.py" problemas "$dir/revision.txt" > "$dir/problemas.txt"; then
+        echo "La SD no tiene errores: no hizo falta reparar nada."
+        echo "REPARADA=NO_HACIA_FALTA"
+        return 0
+    fi
+    echo "Encontré esto:"; sed 's/^/  /' "$dir/problemas.txt"
+    echo "Reparando..."
+    fsck.fat -a -w -f "$LOOP" > "$dir/reparacion.txt" 2>&1
+    python3 "$AQUI/../pc/reparar.py" etiqueta "$LOOP" "$dir/tablas-fat.img" || true
+    sync; blockdev --flushbufs "$LOOP" 2>/dev/null || true
+    fsck.fat -n "$LOOP" > "$dir/despues.txt" 2>&1
+    python3 "$AQUI/../pc/reparar.py" problemas "$dir/despues.txt" > /dev/null; despues=$?
+    if mount -t vfat -o ro,utf8 "$LOOP" "$PUNTO" 2>/dev/null; then
+        for r in "$PUNTO"/FSCK*.REC "$PUNTO"/fsck*.rec; do
+            [ -f "$r" ] && { mkdir -p "$dir/recuperado"; cp "$r" "$dir/recuperado/"; }
+        done
+        umount "$PUNTO"
+    fi
+    echo "Lo que se guardó en la PC está en: respaldo\\reparar-sd\\$(basename "$dir")"
+    if [ $despues -eq 0 ]; then
+        echo "REPARADA=SI"
+        return 0
+    fi
+    echo "REPARADA=NO"
+    return 10
+}
+
 soltar() {
     desmontar_sd 2>/dev/null || true
+    if [ -n "$LOOP" ]; then losetup -d "$LOOP" 2>/dev/null || true; LOOP=""; fi
     if nbd-client -c "$NBD" >/dev/null 2>&1; then
         sync
         blockdev --flushbufs "$NBD" 2>/dev/null || true
@@ -109,9 +164,17 @@ for _ in $(seq 40); do [ "$(blockdev --getsize64 "$NBD" 2>/dev/null || echo 0)" 
 rc=0
 case "$ACCION" in
     actualizar)
-        montar_sd || rc=$?
+        # Primero las partidas, con la SD en solo lectura: si alguna no se puede leer (FAT dañada),
+        # se frena sin escribir nada en la SD (código 9).
+        montar_sd ro || rc=$?
+        [ $rc -eq 0 ] && { python3 "$CUBEGM_PY" respaldar "$PUNTO" "$1" || rc=$?; }
+        desmontar_sd
+        [ $rc -eq 0 ] && { montar_sd || rc=$?; }
         [ $rc -eq 0 ] && { python3 "$CUBEGM_PY" sincronizar "$PUNTO" "$1" "$2" || rc=$?; }
         desmontar_sd
+        ;;
+    reparar)
+        reparar_sd "$1" || rc=$?
         ;;
     reinstalar)
         # Primero las partidas que tenga la SD, después la fábrica y la biblioteca. Si la SD tiene el

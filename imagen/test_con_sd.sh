@@ -44,7 +44,9 @@ GEN="$W/.generado/cubegm"
 truncate -s $((100 * 1024**2)) "$W/fabrica.img"
 printf '\xef\xbe\xad\xde%.0s' $(seq 128) | dd of="$W/fabrica.img" conv=notrunc status=none
 L=$(losetup -f --show -o 32256 "$W/fabrica.img")
-mkfs.vfat -F 32 -n CUBEGM "$L" >/dev/null && mount -t vfat -o utf8 "$L" "$W/f"
+mkfs.vfat -F 32 "$L" >/dev/null
+for s in 0 6; do printf '%11s' '' | dd of="$L" bs=1 seek=$((s * 512 + 71)) conv=notrunc status=none; done  # etiqueta como la de fábrica: 11 espacios
+mount -t vfat -o utf8 "$L" "$W/f"
 mkdir -p "$W/f/cubegm/saves/PS" "$W/f/roms/psx/images" "$W/f/roms/nes"
 echo ELF > "$W/f/cubegm/rkgame"
 echo fabrica > "$W/f/roms/psx/tekken.img"
@@ -100,6 +102,43 @@ con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz"; RC=$?
 verificar "SD ilegible: reinstalar devuelve 7 sin borrarla (código $RC)" '[ $RC -eq 7 ] && [ "$(sha256sum < "$W/t5.card")" = "$ANTES" ]'
 prestar "$W/t5.card"
 verificar "con sin-respaldo, reinstalar la graba igual" 'con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz" sin-respaldo && [ "$(mirar "$W/t5.card" cubegm/rkgame)" = ELF ]'
+
+# --- partida dañada (el stick se apagó mientras la agrandaba): la FAT dice 128 KB pero anota 32 KB ---
+cp "$W/t1.card" "$W/t6.card"
+head -c 131072 /dev/urandom > "$W/partida"
+mount -t vfat -o loop,offset=32256,utf8 "$W/t6.card" "$W/m"
+head -c 32768 "$W/partida" > "$W/m/cubegm/saves/Roto.sav"
+INICIO=$(python3 -c '
+import fcntl, os, struct, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+b = struct.unpack("i", fcntl.ioctl(fd, 2, struct.pack("i", 0)))[0]
+print(b * struct.unpack("i", fcntl.ioctl(fd, 1, struct.pack("i", 0)))[0])' "$W/m/cubegm/saves/Roto.sav")
+umount "$W/m"
+dd if="$W/partida" of="$W/t6.card" bs=4096 iflag=skip_bytes oflag=seek_bytes skip=32768 \
+   seek=$((32256 + INICIO + 32768)) conv=notrunc status=none                 # el resto, seguido, sin anotar
+python3 -c '
+import struct, sys
+d = open(sys.argv[1], "r+b"); datos = d.read(64 * 2**20)
+i = datos.find(b"ROTO    SAV"); d.seek(i + 28); d.write(struct.pack("<I", 131072))' "$W/t6.card"
+ANTES=$(sha256sum < "$W/t6.card")
+prestar "$W/t6.card"
+con_sd actualizar "$W/bib" "$GEN"; RC=$?
+verificar "partida dañada: actualizar devuelve 9 sin cambiar la SD (código $RC)" '[ $RC -eq 9 ] && [ "$(sha256sum < "$W/t6.card")" = "$ANTES" ]'
+verificar "y no deja un pedazo de la partida en la PC" '[ ! -e "$W/bib/partidas/saves/Roto.sav" ]'
+prestar "$W/t6.card"
+verificar "reparar termina bien" 'con_sd reparar "$W/bib"'
+verificar "reparar informa que reparó" 'grep -q "REPARADA=SI" "$W/salida.txt"'
+verificar "rescató la partida entera" 'cmp -s "$W/partida" "$(ls "$W"/respaldo/reparar-sd/*/rescate/saves/Roto.sav | head -1)"'
+verificar "guardó las tablas de la SD antes de reparar" '[ -s "$(ls "$W"/respaldo/reparar-sd/*/tablas-fat.img | head -1)" ]'
+verificar "el sistema de archivos quedó sano" 'L=$(losetup -f --show -r -o 32256 "$W/t6.card"); fsck.fat -n "$L" >"$W/fsck.txt" 2>&1; losetup -d "$L"; python3 "$PC/reparar.py" problemas "$W/fsck.txt"'
+verificar "la etiqueta quedó como la de fábrica" '[ "$(dd if="$W/t6.card" bs=1 skip=$((32256 + 71)) count=11 status=none)" = "           " ]'
+verificar "las demás partidas siguen" '[ "$(mirar "$W/t6.card" cubegm/saves/PS/Crash.mcr)" = solo-en-la-sd ]'
+verificar "nbd0 y el loop quedaron libres" '! nbd-client -c /dev/nbd0 >/dev/null 2>&1 && ! losetup -j /dev/nbd0 | grep -q .'
+prestar "$W/t6.card"
+verificar "después de reparar, actualizar anda" 'con_sd actualizar "$W/bib" "$GEN"'
+ANTES=$(sha256sum < "$W/t6.card")
+prestar "$W/t6.card"
+verificar "reparar una SD sana no cambia nada" 'con_sd reparar "$W/bib" && grep -q "REPARADA=NO_HACIA_FALTA" "$W/salida.txt" && [ "$(sha256sum < "$W/t6.card")" = "$ANTES" ]'
 
 # --- revisar (solo lee) ---
 prestar "$W/t1.card"
