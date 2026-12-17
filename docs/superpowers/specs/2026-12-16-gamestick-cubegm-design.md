@@ -127,6 +127,11 @@ los números de fábrica coinciden con su root.dat. Actualizar lo reescribe cont
 `respaldo/interfaz/fileinfo`. Objetivo: que el menú oculte las consolas sin juegos. Resultado en la tele:
 no las oculta (las cantidades quedan igual, no molestan). Ocultarlas borrando sus carpetas de `roms/` quedó
 para más adelante, a pedido del usuario.
+Leído en rkgame (desensamblado propio, MIPS32 LE): `main_Menu` lee `cubegm/fileinfo` en `GameNumber[25]`
+(strtol de 25 valores separados por coma) y `main_ui` solo lo usa para escribir el número debajo del ícono
+(y=669). La pantalla de consolas es una ronda fija de 25 lugares (tabla de íconos en 0x5225e4: allgames,
+favorites y las 23 consolas): izquierda es `(i+24)%25` y derecha `(i+1)%25`, sin mirar cantidades ni carpetas.
+Ocultar consolas vacías solo se podría cambiando rkgame; descartado.
 
 ## Agregado 2026-12-17: un solo idioma (Español México)
 
