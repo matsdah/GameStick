@@ -67,7 +67,7 @@ prestar "$W/t1.card"
 verificar "reinstalar por NBD termina bien" 'con_sd reinstalar "$W/bib" "$GEN" "$W/fabrica.img.gz"'
 verificar "el primer sector quedó igual al de fábrica" 'cmp -s -n 512 "$W/fabrica.img" "$W/t1.card"'
 verificar "el sistema quedó en la tarjeta" '[ "$(mirar "$W/t1.card" cubegm/rkgame)" = ELF ]'
-verificar "el juego de la biblioteca llegó" '[ "$(mirar "$W/t1.card" roms/psx/Crash.bin)" = bin ]'
+verificar "el juego de la biblioteca llegó (el .cue como .img)" '[ "$(mirar "$W/t1.card" roms/psx/Crash.img)" = bin ]'
 verificar "los juegos de fábrica se fueron" '[ -z "$(mirar "$W/t1.card" roms/psx/tekken.img)" ] && [ -z "$(mirar "$W/t1.card" roms/nes/Contra.zip)" ]'
 verificar "la portada llegó" '[ "$(mirar "$W/t1.card" roms/psx/images/Crash.png)" = PNG ]'
 verificar "las partidas de la PC volvieron a la SD" '[ "$(mirar "$W/t1.card" cubegm/saves/PS/Spyro.mcr)" = spyro ]'

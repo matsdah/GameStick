@@ -45,7 +45,7 @@ class TestGenerar(ConBiblioteca):
         self.assertNotIn(b"\n", crudo.replace(b"\r\n", b""))
         esperado = (
             "\t\t<gameid>1</gameid>\r\n"
-            "\t\t<path>./Crash.cue</path>\r\n"
+            "\t\t<path>./Crash.img</path>\r\n"
             "\t\t<image>./images/Crash.png</image>\r\n"
             "\t\t<video_id>9</video_id>\r\n"
             "\t\t<class_type>9</class_type>\r\n"
@@ -67,12 +67,23 @@ class TestGenerar(ConBiblioteca):
         texto = (self.gen / "roms/snes/gamelist.xml").read_text(encoding="utf-8-sig")
         self.assertIn("<path>./Tom &amp; Jerry.sfc</path>", texto)
 
-    def test_juegos_tsv_lleva_cue_y_bin(self):
+    def test_cue_va_a_la_sd_como_img(self):
+        # El menú de fábrica no abre .cue: abre la pista de datos cruda con extensión .img.
         self.con_crash()
         self.generar()
         lineas = (self.gen / "juegos.tsv").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lineas, ["juegos/psx/Crash.bin\troms/psx/Crash.bin",
-                                  "juegos/psx/Crash.cue\troms/psx/Crash.cue"])
+        self.assertEqual(lineas, ["juegos/psx/Crash.bin\troms/psx/Crash.img"])
+        self.assertIn("psx/Crash.img\t", self.fileinfo())
+
+    def test_cue_de_varias_pistas_usa_la_primera_y_avisa(self):
+        crear(self.bib, "juegos/psx/Wipeout.cue", cue("Wipeout (Track 1).bin") + cue("Wipeout (Track 2).bin"))
+        crear(self.bib, "juegos/psx/Wipeout (Track 1).bin", b"datos")
+        crear(self.bib, "juegos/psx/Wipeout (Track 2).bin", b"musica")
+        cantidad, avisos = self.generar()
+        self.assertEqual(cantidad, 1)
+        lineas = (self.gen / "juegos.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lineas, ["juegos/psx/Wipeout (Track 1).bin\troms/psx/Wipeout.img"])
+        self.assertTrue(any("Wipeout" in a and "música" in a for a in avisos), avisos)
 
     def test_root_dat_tres_idiomas_en_orden_de_fabrica(self):
         crear(self.bib, "juegos/psx/Tekken.img")

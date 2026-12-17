@@ -70,7 +70,9 @@ Lo aprobó el 2026-12-16 ("Sí, seguimos así"), sabiendo que este menú **no ti
 
   Los `gameid` van del 1 en adelante, por consola en el orden de fábrica y por nombre dentro de cada una.
   El nombre es el del archivo. La clave son las letras y números del nombre, en mayúsculas y en minúsculas.
-  En PlayStation, un `.cue` lleva sus `.bin`: van los dos, y el menú apunta al `.cue`.
+  En PlayStation, un `.cue` va a la SD como su pista de datos con extensión `.img`, como hace la fábrica.
+  Probado en el televisor el 2026-12-16: con el `.cue` el menú mostraba "Loading" y volvía.
+  Si el `.cue` tiene varias pistas, se usa la primera y se avisa que se pierde la música del CD.
 - **Actualizar (Ubuntu, por NBD):**
   1. Monta la FAT32 (`vfat`, `utf8`, offset 32256).
   2. Si no existe `cubegm/rkgame`, la SD no tiene el sistema: código 2.

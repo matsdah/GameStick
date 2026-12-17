@@ -9,6 +9,7 @@ Cómo agregar o quitar juegos:
 
 1. Poné la ROM en  juegos\<consola>\   (por ejemplo juegos\snes\Super Mario World.sfc).
    Para PlayStation sirven .cue (con sus .bin al lado), .pbp, .img o .iso.
+   (Un .cue se copia al stick como .img; si tiene varias pistas, se juega sin la música del CD.)
 2. Poné su portada en  portadas\<consola>\  como PNG con el MISMO nombre
    (por ejemplo portadas\snes\Super Mario World.png).
 3. Poné la SD del stick en la PC. Si Windows ofrece FORMATEARLA: tocá CANCELAR.

@@ -16,7 +16,7 @@ import shutil
 import sys
 import unicodedata
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -45,12 +45,22 @@ class Consola:
 @dataclass
 class Juego:
     consola: Consola
-    archivo: Path
-    acompanantes: list[Path] = field(default_factory=list)  # los .bin de un .cue
+    archivo: Path            # lo que eligió el usuario (para un juego .cue, el .cue)
+    pista: Path | None = None  # juego .cue: su pista de datos (la primera)
 
     @property
     def nombre(self) -> str:
         return self.archivo.stem
+
+    @property
+    def origen(self) -> Path:
+        """El archivo de la biblioteca que se copia a la SD."""
+        return self.pista or self.archivo
+
+    @property
+    def nombre_en_sd(self) -> str:
+        # El menú de fábrica no abre .cue: abre la pista de datos cruda (2352 bytes por sector) como .img.
+        return f"{self.nombre}.img" if self.pista else self.archivo.name
 
 
 def cargar_consolas(ruta: Path) -> tuple[list[str], dict[str, Consola]]:
@@ -100,7 +110,10 @@ def escanear_juegos(biblioteca: Path, consolas: dict[str, Consola]) -> tuple[lis
                     avisos.append(f"Al juego juegos/{carpeta.name}/{archivo.name} le falta "
                                   f"{', '.join(faltan) or 'la pista (.bin)'}: no se copia")
                     continue
-                juegos.append(Juego(consola, archivo, rutas))
+                if len(nombres) > 1:
+                    avisos.append(f"juegos/{carpeta.name}/{archivo.name} tiene {len(nombres)} pistas: "
+                                  "en el stick se juega con la primera, sin la música del CD")
+                juegos.append(Juego(consola, archivo, rutas[0]))
             elif sufijo in consola.extensiones:
                 juegos.append(Juego(consola, archivo))
             elif sufijo == ".bin" and ".cue" in consola.extensiones and not hay_cue:
@@ -130,7 +143,7 @@ def armar_gamelist(juegos: list[tuple[int, Juego]]) -> str:
         titulo = escape(f"{gid:05d}  {j.nombre}")
         campos = [
             ("gameid", str(gid)),
-            ("path", escape(f"./{j.archivo.name}")),
+            ("path", escape(f"./{j.nombre_en_sd}")),
             ("image", escape(f"./images/{j.nombre}.png")),
             ("video_id", str(j.consola.video_id)),
             ("class_type", str(j.consola.video_id)),
@@ -150,7 +163,7 @@ def armar_fileinfo(juegos: list[tuple[int, Juego]]) -> str:
     lineas = []
     for gid, j in juegos:
         mayus = f"{gid:05d}  {j.nombre.upper()}"
-        lineas.append("\t".join([f"{j.consola.carpeta}/{j.archivo.name}", mayus, mayus,
+        lineas.append("\t".join([f"{j.consola.carpeta}/{j.nombre_en_sd}", mayus, mayus,
                                  f"{gid:05d}  {j.nombre}", clave_busqueda(j.nombre),
                                  f"images/{j.nombre}.png"]) + "\n")
     return "".join(lineas)
@@ -219,10 +232,8 @@ def generar(biblioteca: Path, consolas_json: Path) -> tuple[int, list[str]]:
     escribir_root_dat(numerados, roms / "root.dat")
     avisos += copiar_portadas([j for _, j in numerados], biblioteca, roms)
 
-    pares = []
-    for _, j in numerados:
-        for archivo in [j.archivo, *j.acompanantes]:
-            pares.append((archivo.relative_to(biblioteca).as_posix(), f"roms/{j.consola.carpeta}/{archivo.name}"))
+    pares = [(j.origen.relative_to(biblioteca).as_posix(), f"roms/{j.consola.carpeta}/{j.nombre_en_sd}")
+             for _, j in numerados]
     with open(destino / "juegos.tsv", "w", encoding="utf-8", newline="\n") as f:
         f.writelines(f"{origen}\t{dest}\n" for origen, dest in sorted(set(pares)))
     return len(numerados), avisos

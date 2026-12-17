@@ -65,8 +65,9 @@ class TestLista(ConBiblioteca):
         crear(self.bib, "juegos/psx/Crash Bandicoot Collection.bin")
         juegos, avisos = gamestick.escanear_juegos(self.bib, self.consolas)
         self.assertEqual(avisos, [])
-        self.assertEqual([j.archivo.name for j in juegos], ["Crash Bandicoot Collection.cue"])
-        self.assertEqual([p.name for p in juegos[0].acompanantes], ["Crash Bandicoot Collection.bin"])
+        self.assertEqual([j.nombre for j in juegos], ["Crash Bandicoot Collection"])
+        self.assertEqual(juegos[0].origen.name, "Crash Bandicoot Collection.bin")
+        self.assertEqual(juegos[0].nombre_en_sd, "Crash Bandicoot Collection.img")
 
     def test_cue_con_bin_faltante_avisa_y_no_entra(self):
         crear(self.bib, "juegos/psx/Spyro.cue", cue("Spyro (Track 1).bin"))
